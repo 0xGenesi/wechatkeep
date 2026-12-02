@@ -12,6 +12,17 @@ struct CliErgonomicsTests {
     /// 144 轮登记「--config 须置子命令后（ArgumentParser 全局选项不存在），
     /// 新手坑两次」——146 轮根命令挂同款选项组后，两种位置皆可。
     @Test func optionsAcceptedBeforeSubcommand() throws {
+        // 147 轮 CI 修正：`-a` 的 transform 在解析期校验 .app 形态（CI runner
+        // 无 /Applications/WeChat.app → parse 即抛）。--app 形态门用临时合成
+        // 夹具过门（只验 Contents/Info.plist 在场）；未给 -a 的缺省断言保持
+        // 常量比对（无 IO）。
+        let fake = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wxkeep-cli-erg-\(UUID().uuidString).app", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: fake.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        try "{}".write(to: fake.appendingPathComponent("Contents/Info.plist"), atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: fake) }
+
         let doctor = try Wxkeep.parseAsRoot(["--config", "/tmp/x.json", "doctor"])
         guard let cmd = doctor as? Wxkeep.DoctorCommand else {
             Issue.record("expected DoctorCommand, got \(doctor)")
@@ -20,14 +31,14 @@ struct CliErgonomicsTests {
         #expect(cmd.options.config == "/tmp/x.json")
         #expect(cmd.options.app.path == "/Applications/WeChat.app")   // 未给 --app = 缺省
 
-        let patch = try Wxkeep.parseAsRoot(["-a", "/Applications/WeChat.app", "-c", "/tmp/y.json",
+        let patch = try Wxkeep.parseAsRoot(["-a", fake.path, "-c", "/tmp/y.json",
                                             "patch", "--dry-run", "--variant", "keeptip"])
         guard let patchCmd = patch as? Wxkeep.Patch else {
             Issue.record("expected Patch, got \(patch)")
             return
         }
         #expect(patchCmd.options.config == "/tmp/y.json")
-        #expect(patchCmd.options.app.path == "/Applications/WeChat.app")
+        #expect(patchCmd.options.app.path == fake.standardizedFileURL.path)
         #expect(patchCmd.dryRun && patchCmd.variant == .keeptip)
     }
 
