@@ -147,7 +147,13 @@ jobs:
           printf '%s' "$RELEASE_SIGNING_KEY" > "$KEYFILE"
           python3 -m venv "$SIGNENV"
           "$SIGNENV/bin/pip" install --quiet pynacl
-          "$SIGNENV/bin/python" tools/sign_manifest.py --key "$KEYFILE"
+          # 147 轮：min_cli 必须随每次 CI 重签保持——缺省签名会把清单里的
+          # min_cli 键剥掉（20:01 的 bot 提交实证），CLI 落后提示面随之失明。
+          # SSOT = WxkeepVersion.current（与 CLI/Formula/dylib 串的三面同步
+          # 同源；grep 提取失败即硬失败，不静默裸签）。
+          MIN_CLI=$(sed -n 's/.*static let current = "\([0-9][0-9.]*\)".*/\1/p' Sources/wxkeep/WxkeepCLI.swift | head -1)
+          if [ -z "$MIN_CLI" ]; then echo "::error::无法从 WxkeepCLI.swift 提取版本号（min_cli SSOT）"; exit 1; fi
+          "$SIGNENV/bin/python" tools/sign_manifest.py --key "$KEYFILE" --min-cli "$MIN_CLI"
           if [ -n "$(git status --porcelain manifest.json manifest.sig)" ]; then
             git config user.name "wxkeep-ci"
             git config user.email "actions@github.com"
