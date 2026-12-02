@@ -24,4 +24,8 @@ open Tools/GUI/WeChatKeep.app
 
 1. 环境变量 `WXKEEP_GUI_CLI`
 2. 可执行文件同目录下的 `wxkeep`
-3. `/usr/local/bin/wxkeep`（brew 安装）
+3. `/opt/homebrew/bin/wxkeep`（Apple Silicon brew 默认位）
+4. `/usr/local/bin/wxkeep`（Intel brew 位）
+
+微信装在非默认位置时 GUI 面板会给出提示：请用终端
+`wxkeep doctor --app <路径>`（GUI 的 --app 通道属特权助手课题一并排期）。
