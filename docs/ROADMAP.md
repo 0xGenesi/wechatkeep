@@ -61,10 +61,19 @@
 > 挂死收口/AppleScript 反斜杠转义）+README 过度承诺改诚实表述。
 > **④验证**：366 测全绿（+2：keepGate 重锚定负控锁/userData 清单硬门锁）；
 > runtime.m 双架构 clang 零警零错；L18 PASS；openssl 全链验签 ✓。
-> **登记下轮**：GUI 周期刷新/降级系统通知（omw 对等物）；dylib 备份出
-> bundle 路由（A-2(a) 设计变更）；`[✓]` 括号风格统一；输出全中文化；
-> 装机面（0.2.19 tag 切+runtime remove&&install+SMOKE 冒烟——本轮 push 后
-> 切 tag）；4.2.1 线 day-0 实弹（假 bundle patch/verify/restore + 真机）。
+> **⑤day-0 实弹（假 bundle 全循环绿）**：doctor UNKNOWN BUILD（userData
+> 129 构建旧于随包 131——catalog 时效提示按设计工作）→ **update-data
+> --file 狗粮**（本地包装入 userData，129→131(+2)，即查即用）→ doctor
+> matched（revoke/revoke-keeptip/update）→ thin-only 假 bundle 触发新
+> archSliceMissing 门（部分覆盖拒绝，P3 修复实弹验证）→ fat lipo →
+> dry-run 3+16 → patch（silent 全表面 19 点落盘）→ verify（update 8 位点
+> 行为级全过；revoke 行为 spec 对 4.2.1 新形缺席如实跳过=字节级证明承担）
+> → doctor protected（退出码 0 ✓合同）→ restore 重签 OK 全 pristine →
+> dry-run 复打 3+16 ✓。4.2.1 revoke 行为级 verify spec（叶子形探针）登记
+> 下轮补。**登记下轮**：GUI 周期刷新/降级系统通知（omw 对等物）；dylib
+> 备份出 bundle 路由（A-2(a) 设计变更）；`[✓]` 括号风格统一；输出全
+> 中文化；装机面（0.2.19 tag 已切 ✓，runtime remove&&install+SMOKE 冒烟
+> +4.2.1 线真机撤回实验——待用户窗口）。
 
 > **144 轮（2026-11-20·用户升级窗支援 + sudo-cwd 门误伤修正）**：用户报
 > 微信（270135=4.1.15 旧版）搜索打不开、要求解除更新封锁自行升级后再补。
