@@ -811,10 +811,21 @@ static void bootlog_line(const char *msg);   // 定义在武装节（前置声�
 static void load_hooks_from(NSDictionary *cfg) {
     id hooks = cfg[@"hooks"];
     if (![hooks isKindOfClass:[NSArray class]]) return;
-    int n = 0, overflow = 0;
+    int n = 0, overflow = 0, badrows = 0;
     for (id row in hooks) {
         if (n >= kMaxExtHooks) { overflow++; continue; }
-        if (hook_row_parse(row, &g_ext_hooks[n])) n++;
+        if (hook_row_parse(row, &g_ext_hooks[n])) {
+            n++;
+        } else {
+            // 146 轮 M1-d：坏行静默丢弃此前零信号——「表行数少一行」的
+            // 排障只能靠数 CLI 侧行数。bootlog 留痕（113 轮「孤儿字段零
+            // 信号」同哲学）；索引不打 Gap（紧凑填充语义保持）。
+            badrows++;
+        }
+    }
+    if (badrows > 0) {
+        bootlog_line("ext-hooks: 坏行被丢弃（uuid/偏移/hex 门未过）——"
+                     "对应构建将不武装；重跑 wxkeep runtime hooks 刷新表");
     }
     if (overflow > 0) {
         // 123 轮体检 P1：越限行静默丢弃丢的恰是追加在尾部的最新构建行
@@ -863,6 +874,12 @@ static void apply_policy_dict(NSDictionary *cfg) {
     NSString *text = cfg[@"tip_text"];
     if ([text isKindOfClass:[NSString class]] && text.length > 0) {
         NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+        if (data.length >= sizeof(g_tip_store[0])) {
+            // 146 轮 M2-05：≥128B 文案此前静默保留旧 tip（剥除后实际可能
+            // 装得下与否都不尝试）——容量门原样保留（XML 文本节点预算），
+            // 但拒绝要留痕：用户改了文案却看到旧文案时排障有出处。
+            bootlog_line("cfg: tip_text 超容量上限（≥128B）——保留旧文案；精简后重写生效");
+        }
         if (data.length > 0 && data.length < sizeof(g_tip_store[0])) {
             // 文案最终嵌入 XML 文本节点：剥掉会破坏标签/实体的 < > & 三种
             // 字符（长度随之收缩），其余（含 emoji/引号）原样保留。
