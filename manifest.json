@@ -1,8 +1,9 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-02T20:01:52Z",
+  "generated_at": "2026-12-02T20:04:34Z",
   "files": {
     "config.json": "124f0f5685b7d1b015e1455d7781b7e95c6762c4ca2ede58ecfb5bea6146e7db",
     "signatures.json": "8de85bd33903b4ac8d96f9fb202c6fb52e57f8b36c19a979e38b96f329f86933"
-  }
+  },
+  "min_cli": "0.2.20"
 }
