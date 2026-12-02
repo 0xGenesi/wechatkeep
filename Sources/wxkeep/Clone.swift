@@ -44,6 +44,16 @@ enum Clone {
     static let markerKey = "io.github.wxkeep.clone"
     static let originalBundleID = "com.tencent.xinWeChat"
 
+    /// 克隆判定（marker 键在场即克隆，list 同源判据）。146 轮 C-06：patch
+    /// 的附带偏好块凭它跳过——偏好域是主微信的 com.tencent.xinWeChat，
+    /// 对克隆体附带写 = 把防护强加给主安装。
+    static func isClone(app: URL) -> Bool {
+        let plist = app.appendingPathComponent("Contents/Info.plist")
+        guard let dict = NSDictionary(contentsOf: plist) as? [String: Any] else { return false }
+        return dict[markerKey] != nil
+            || (dict["CFBundleIdentifier"] as? String)?.hasPrefix(originalBundleID + ".wxkeep.") == true
+    }
+
     /// The macOS Applications dir is the conventional home; we accept any dir.
     static func defaultDirectory() -> URL {
         URL(fileURLWithPath: "/Applications")

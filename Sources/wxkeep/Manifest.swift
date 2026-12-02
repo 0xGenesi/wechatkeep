@@ -51,17 +51,58 @@ enum Manifest {
         let schema: Int
         let generatedAt: String?
         let files: [String: String]
+        /// 146 安装面：随包数据要求的最低 CLI 版本（可选，旧清单缺席 =
+        /// 不设限）。CLI 更旧时 Config.load 出时效提示——brew 用户的 CLI
+        /// 与随包数据可能错位（0.2.17 CLI + 新数据），旧 CLI 不识别新字段
+        /// 的失败形态此前无任何指向。
+        let minCli: String?
         enum CodingKeys: String, CodingKey {
             case schema
             case generatedAt = "generated_at"
             case files
+            case minCli = "min_cli"
+        }
+        init(schema: Int, generatedAt: String?, files: [String: String], minCli: String? = nil) {
+            self.schema = schema
+            self.generatedAt = generatedAt
+            self.files = files
+            self.minCli = minCli
         }
     }
 
+    /// min_cli 时效提示（146 安装面）：清单带 min_cli 且当前 CLI 更旧时
+    /// 返回人话提示；无清单/无字段/解析失败 = nil（提示是 best-effort，
+    /// 不得拆主流程）。版本比较点分数字逐段比（缺段=0）。
+    static func minCliNotice(collectedManifest: Data?,
+                             current: String = WxkeepVersion.current) -> String? {
+        guard let data = collectedManifest,
+              let m = try? JSONDecoder().decode(LoadedManifest.self, from: data),
+              let minCli = m.minCli else { return nil }
+        if Self.versionLess(current, minCli) {
+            return "随包数据要求 CLI ≥ \(minCli)，当前 \(current)——先 `brew upgrade wxkeep` 后重试；"
+                + "旧 CLI 对新数据字段可能不识别"
+        }
+        return nil
+    }
+
+    static func versionLess(_ a: String, _ b: String) -> Bool {
+        let pa = a.split(separator: ".").map { Int($0) ?? 0 }
+        let pb = b.split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(pa.count, pb.count) {
+            let x = i < pa.count ? pa[i] : 0
+            let y = i < pb.count ? pb[i] : 0
+            if x != y { return x < y }
+        }
+        return false
+    }
+
     /// 规范字节串——必须与 tools/sign_manifest.py 的 json.dumps(sort_keys, separators) 一致。
+    /// 146 安装面：min_cli 键与 schema/files/generated_at 同入规范串（缺席键
+    /// 双侧同缺——Python `manifest.get('min_cli')` 与 Swift if-let 同语义）。
     static func canonicalData(_ manifest: LoadedManifest) -> Data? {
         var obj: [String: Any] = ["schema": manifest.schema, "files": manifest.files]
         if let at = manifest.generatedAt { obj["generated_at"] = at }
+        if let minCli = manifest.minCli { obj["min_cli"] = minCli }
         guard JSONSerialization.isValidJSONObject(obj),
               let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]) else {
             return nil

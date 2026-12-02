@@ -120,7 +120,11 @@ def ensure_thins(build, dotted, download, prune_dmg):
     x64 = os.path.join(ROOT, "var/wxarm", f"{build}_x64.dylib")
     arm = os.path.join(ROOT, "var/wxarm", f"{build}_arm64.dylib")
     if os.path.exists(x64) and os.path.exists(arm):
-        return x64, arm
+        # 146 轮 T-11：exists() 即信任 → 有效件判定（非空 + Mach-O 魔数）。
+        # 中断遗留的半截 thin 此前会被当权威切片喂进整条派生链。
+        if machutil.thin_ok(x64) and machutil.thin_ok(arm):
+            return x64, arm
+        print("  ⚠ 在场 thin 切片无效（半截/损坏）——重新抽取覆盖")
     dmg = os.path.join(ROOT, "var/cdn", f"xWeChatMac_universal_{dotted}_{build}.dmg")
     if not os.path.exists(dmg):
         if not download:
@@ -135,6 +139,12 @@ def ensure_thins(build, dotted, download, prune_dmg):
                 timeout=1800) as r, open(part, "wb") as f:
             shutil.copyfileobj(r, f)
         os.replace(part, dmg)
+        # 146 轮 T-12：官方 CDN 无 digest 可比——至少验魔数（xz 流头或 UDIF
+        # koly 尾块），半截件/错误页当场拒绝；哈希面明示未校验。
+        if not machutil.dmg_magic_ok(dmg):
+            os.unlink(dmg)
+            die("下载件魔数校验失败（非 xz/非 UDIF dmg——半截或内容漂移？）")
+        print("  未校验哈希（CDN 源无 digest）——已验魔数（xz/koly）")
     dmg = decompress_if_xz(dmg)
     mount = tempfile.mkdtemp(prefix="wxkeep-mount-")
     r = sh(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mount, dmg])
@@ -154,6 +164,10 @@ def ensure_thins(build, dotted, download, prune_dmg):
             r = sh(["lipo", "-thin", cpu, fat, "-output", thin])
             if r.returncode != 0:
                 die(f"lipo {name} 失败: {r.stderr.strip()[:120]}")
+            # 146 轮 T-11：lipo 产物即刻有效性门（非空 + Mach-O 魔数）——
+            # 损坏 dmg 抽出的垃圾件不再以 0 退出码混过抽取步。
+            if not machutil.thin_ok(thin):
+                die(f"lipo {name} 产物无效（非 Mach-O）——dmg 损坏？")
         os.unlink(fat)
     finally:
         sh(["hdiutil", "detach", mount, "-force"])
@@ -249,8 +263,10 @@ def derive_update(x64thin, build):
     m = re.search(r"=== config\.json update target.*?===\s*(\{.*\})\s*$",
                   r.stdout, re.S)
     if m:
-        # 145 轮 P3：子工具输出格式漂移此前裸 json.loads → traceback；降级
-        # 为 note（派生其余面继续），尾段附上供人工看。
+        # 145 轮 P3 + 146 轮 T-06：子工具输出格式漂移此前裸 json.loads →
+        # traceback；降级为 note（派生其余面继续），尾段附上供人工看。
+        # 146 轮 T-06 补 IndexError 入元组：source 无冒号形态时 split(':')[1]
+        # 越界，与 KeyError/ValueError 同属「输出格式漂移」。
         try:
             for e in json.loads(m.group(1))["entries"]:
                 entries.append({
@@ -258,7 +274,7 @@ def derive_update(x64thin, build):
                     "expected": [e["expected"]], "asm": e["asm"],
                     "source": f"wxkeep:objc:{e['source'].split(':', 1)[1]}@{build}"})
             return entries, None
-        except (KeyError, ValueError) as err:
+        except (KeyError, IndexError, ValueError) as err:
             return None, f"update JSON 段解析失败（{err}），工具输出尾: {r.stdout[-200:]}"
     # 工具因 problems 退出（无 JSON 段）→ 只收形态良好的 ret 方法行
     for sel, imp, exp in re.findall(
@@ -282,12 +298,20 @@ def derive_update_arm64(armthin, build):
     m = re.search(r"=== config\.json update target.*?===\s*(\{.*\})\s*$",
                   r.stdout, re.S)
     if m:
-        for e in json.loads(m.group(1))["entries"]:
-            entries.append({
-                "arch": "arm64", "addr": e["addr"],
-                "expected": [e["expected"]], "asm": e["asm"],
-                "source": f"wxkeep:{e['source']}@{build}"})
-        return entries, None
+        # 146 轮 T-06：arm64 面此前裸 json.loads/裸取键——子工具输出格式
+        # 漂移即 traceback 杀整轮；对齐 x64 面 145 轮的降级语义（note +
+        # 输出尾段供人工），捕获元组含 IndexError（source 无冒号形态 split
+        # 越界，与 x64 面同型）。
+        try:
+            for e in json.loads(m.group(1))["entries"]:
+                entries.append({
+                    "arch": "arm64", "addr": e["addr"],
+                    "expected": [e["expected"]], "asm": e["asm"],
+                    "source": f"wxkeep:{e['source']}@{build}"})
+            return entries, None
+        except (KeyError, IndexError, ValueError) as err:
+            return None, (f"update arm64 JSON 段解析失败（{err}），"
+                          f"工具输出尾: {r.stdout[-200:]}")
     for sel, imp, exp in re.findall(
             r"ret  (\S+)\s+imp 0x([0-9A-Fa-f]+) expected ([0-9A-F]+)(?!\s*<<<)", r.stdout):
         entries.append({
@@ -356,6 +380,13 @@ def main():
     ap.add_argument("--prune-dmg", action="store_true", help="抽取后删除 dmg（省磁盘）")
     ap.add_argument("--staging-dir", default=os.path.join(ROOT, "var/staging"))
     args = ap.parse_args()
+
+    # 146 轮 T-23：--build 无数字校验——非数字形态会进 Info.plist 注入
+    #（CFBundleVersion XML）与 var/wxarm|var/cdn|var/staging 路径拼接
+    #（../ 逃逸）。正则门 ^[0-9]+$。
+    if not re.fullmatch(r"[0-9]+", args.build):
+        sys.exit(f"--build 须为纯数字构建号（得到 {args.build!r}）——"
+                 "防 Info.plist 注入/路径逃逸（146 轮 T-23）")
 
     os.makedirs(args.staging_dir, exist_ok=True)
     x64thin, armthin = ensure_thins(args.build, args.dotted,

@@ -136,4 +136,32 @@ final class ManifestTests {
         let s = String(data: c, encoding: .utf8)!
         #expect(s == #"{"files":{"a":"1","b":"2"},"generated_at":"T","schema":1}"#)
     }
+
+    /// 146 安装面：min_cli 入规范串（与 tools/sign_manifest.py canonical
+    /// 三方对齐——键缺席双侧同缺，在场时按 sortedKeys 位置插入）。
+    @Test func canonicalDataCarriesMinCli() throws {
+        let m = Manifest.LoadedManifest(schema: 1, generatedAt: "T",
+                                        files: ["b": "2", "a": "1"], minCli: "0.2.20")
+        let s = String(data: Manifest.canonicalData(m)!, encoding: .utf8)!
+        #expect(s == #"{"files":{"a":"1","b":"2"},"generated_at":"T","min_cli":"0.2.20","schema":1}"#)
+    }
+
+    /// 146 安装面：min_cli 落后提示（versionLess 点分数字比较 + notice 文案）。
+    @Test func minCliNoticeAndVersionLess() throws {
+        #expect(!Manifest.versionLess("0.2.20", "0.2.20"))
+        #expect(!Manifest.versionLess("0.2.21", "0.2.20"))
+        #expect(!Manifest.versionLess("0.3", "0.2.20"))      // 缺段=0：0.3.0 > 0.2.20
+        #expect(Manifest.versionLess("0.2.19", "0.2.20"))
+        #expect(Manifest.versionLess("0.2", "0.2.1"))        // 0.2.0 < 0.2.1
+        let manifestJSON = #"{"schema":1,"files":{},"min_cli":"0.2.20"}"#
+        let notice = Manifest.minCliNotice(collectedManifest: Data(manifestJSON.utf8),
+                                           current: "0.2.19")
+        #expect(notice?.contains("brew upgrade wxkeep") == true, "落后必提示升级：\(notice ?? "nil")")
+        #expect(Manifest.minCliNotice(collectedManifest: Data(manifestJSON.utf8),
+                                      current: "0.2.20") == nil, "满足版本无提示")
+        #expect(Manifest.minCliNotice(collectedManifest: Data(#"{"schema":1,"files":{}}"#.utf8),
+                                      current: "0.1") == nil, "无 min_cli 键不提示")
+        #expect(Manifest.minCliNotice(collectedManifest: nil, current: "0.1") == nil,
+               "清单字节缺席不提示（best-effort 不拆主流程）")
+    }
 }

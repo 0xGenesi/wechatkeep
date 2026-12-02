@@ -142,7 +142,7 @@ extension Wxkeep.DbKeysCommand {
         var output: String?
         @Option(name: .long, help: "sqlcipher 可执行路径（默认 brew/PATH 探测）")
         var sqlcipher: String?
-        @Option(name: .long, help: "密钥库路径（默认 $WXKEEP_DBKEYS → ./var/dbkeys/keys.json → 用户数据目录）")
+        @Option(name: .long, help: "密钥库路径（默认 $WXKEEP_DBKEYS → 用户数据目录 dbkeys.json → ./var/dbkeys/keys.json 仅当前者不存在时，一次性迁入后不再使用）")
         var keys: String?
         @Option(name: .long, help: "终端预览最近 N 条（只出会话/时间/长度，不出内容）")
         var latest: Int = 0
@@ -157,10 +157,26 @@ extension Wxkeep.DbKeysCommand {
             guard let exe = Audit.resolveSQLCipher(explicit: sqlcipher) else {
                 throw ValidationError("未找到 sqlcipher（brew install sqlcipher 或 --sqlcipher 指定）")
             }
-            let store = DbKeysFiles.loadStore(url: PathUtil.expandTilde(keys).map { URL(fileURLWithPath: $0) })
+            // 146 轮：密钥库走统一解析（规范位优先，开发位一次性迁入）——
+            // --stdout 把复原原文直吐终端，提示行走 stderr 不污染输出流。
+            let (resolvedStore, loadedStore) = DbKeysFiles.openStore(explicit: keys, printNotes: false)
+            let store = loadedStore
+            for note in resolvedStore.notes {
+                FileHandle.standardError.write(Data((note + "\n").utf8))
+            }
             let sinceTS = try Audit.parseTimestamp(since)
             let accounts = WeChatDBFinder.accounts()
             guard !accounts.isEmpty else { throw ValidationError("未找到 xwechat_files 账号目录") }
+
+            // 146 轮 I-8：--stdout 的 stdout 是纯原文流（管道/脚本消费合同）
+            // ——进度/警告行在 --stdout 下改走 stderr（此前同走 stdout，原文
+            // 流被「· FTS 会话映射…」等行污染）。非 --stdout 模式行为不变。
+            let progress: (String) -> Void
+            if stdout {
+                progress = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+            } else {
+                progress = { print($0) }
+            }
 
             // 1. FTS session 映射（account → username → rowid；各账号编号独立）
             // 明文库披露（136 轮评审 P3）：isPlain 跳过此前全静默——check 有
@@ -168,6 +184,7 @@ extension Wxkeep.DbKeysCommand {
             // 复原覆盖面凭空缺一块且无线索。不收紧行为（加密库照旧全跑），
             // 只如实报数（FTS/消息/通讯录三处合计）。
             var plainSkipped = 0
+            var unreadableDBs = 0   // 146 轮 I-10：page1 读失败不再静默蒸发
             var ftsUser2Sid: [String: [String: Int]] = [:]
             var ftsKeyed: [String: (url: URL, key: [UInt8])] = [:]
             // 123 轮体检 P2：FTS 密钥缺失的账号此前被静默 continue——其灰条
@@ -177,7 +194,10 @@ extension Wxkeep.DbKeysCommand {
             for account in accounts {
                 guard let fts = WeChatDBFinder.encryptedDBs(account: account, live: true)
                     .first(where: { $0.lastPathComponent == "message_fts.db" }) else { continue }
-                guard let page = WeChatDBFinder.page1(of: fts) else { continue }
+                guard let page = WeChatDBFinder.page1(of: fts) else {
+                    unreadableDBs += 1
+                    continue
+                }
                 if WeChatDBFinder.isPlain(page) { plainSkipped += 1; continue }
                 let salt = SQLCipherGeometry.saltOfPage1(page: page)
                 guard let key = store.keyFor(basename: fts.lastPathComponent, account: account, salt: salt, page: page) else {
@@ -195,10 +215,13 @@ extension Wxkeep.DbKeysCommand {
                 ftsUser2Sid[account] = mapping
             }
             guard !ftsUser2Sid.isEmpty else {
-                throw ValidationError("FTS name2id 不可用——密钥缺失：运行 `wxkeep dbkeys capture` 重新捕获（需微信已 patch 并重新扫码登录）")
+                throw ValidationError(DbKeysFiles.unavailableKeyMessage(
+                    db: "message_fts.db", account: ftsKeyMissing.joined(separator: "、"),
+                    storeURL: resolvedStore.url, store: store)
+                    + "（需微信已 patch 并重新扫码登录）")
             }
             // 142 P3：总数而非 max（「340 项 × 2 账号」原读作每账号 N 项）
-            print("· FTS 会话映射 合计 \(ftsUser2Sid.values.map(\.count).reduce(0, +)) 项 / \(ftsUser2Sid.count) 账号")
+            progress("· FTS 会话映射 合计 \(ftsUser2Sid.values.map(\.count).reduce(0, +)) 项 / \(ftsUser2Sid.count) 账号")
 
             // 2. 灰条收集（原地覆写形态：self/other；xml=78 轮已裁非洞原消息并存，不适用复原）
             var tips: [RevokeRecovery.RecoverTip] = []
@@ -211,11 +234,16 @@ extension Wxkeep.DbKeysCommand {
                             && !n.contains("biz") && !n.contains("resource")
                     }
                 for db in dbs {
-                    guard let page = WeChatDBFinder.page1(of: db) else { continue }
+                    guard let page = WeChatDBFinder.page1(of: db) else {
+                        unreadableDBs += 1
+                        continue
+                    }
                     if WeChatDBFinder.isPlain(page) { plainSkipped += 1; continue }
                     let salt = SQLCipherGeometry.saltOfPage1(page: page)
                     guard let key = store.keyFor(basename: db.lastPathComponent, account: account, salt: salt, page: page) else {
-                        throw ValidationError("密钥不可用：\(db.lastPathComponent) — 先 `wxkeep dbkeys check` / `capture`")
+                        throw ValidationError(DbKeysFiles.unavailableKeyMessage(
+                            db: db.lastPathComponent, account: account,
+                            storeURL: resolvedStore.url, store: store))
                     }
                     let tables = try Audit.listMsgTables(db: db, exe: exe, key: key)
                     let names = try Audit.nameMap(db: db, exe: exe, key: key)
@@ -242,12 +270,15 @@ extension Wxkeep.DbKeysCommand {
                             dbTips += 1
                         }
                     }
-                    if dbTips > 0 { print("· \(db.lastPathComponent)：灰条 \(dbTips) 条") }
+                    if dbTips > 0 { progress("· \(db.lastPathComponent)：灰条 \(dbTips) 条") }
                 }
             }
-            print("· 原地覆写灰条（复原候选）\(tips.count) 条（未分类 \(unknownForm)）")
+            if unreadableDBs > 0 {
+                progress("ℹ︎ \(unreadableDBs) 库 page1 不可读——已跳过（其灰条不在复原面内；核对文件完整性）")
+            }
+            progress("· 原地覆写灰条（复原候选）\(tips.count) 条（未分类 \(unknownForm)）")
             if plainSkipped > 0 {
-                print("· ℹ︎ 明文库跳过 \(plainSkipped) 库（FTS/消息/通讯录合计）——其灰条不在上述统计内")
+                progress("· ℹ︎ 明文库跳过 \(plainSkipped) 库（FTS/消息/通讯录合计）——其灰条不在上述统计内")
             }
 
             // 3. FTS 反查（按账号隔离批化 ×4 分片——跨账号查同一批会把
@@ -288,12 +319,12 @@ extension Wxkeep.DbKeysCommand {
                             if docs[account]?[sid]?[lid] == nil { docs[account]?[sid]?[lid] = String(p[2]) }
                             sawRows = true
                         }
-                        if i % 40 == 39 { print("·   分片\(shard) 反查 \(i + 1)/\(batches.count) 批") }
+                        if i % 40 == 39 { progress("·   分片\(shard) 反查 \(i + 1)/\(batches.count) 批") }
                     }
                 }
                 shardNote += sawRows ? "S\(shard)✓ " : "S\(shard)· "
             }
-            print("· FTS 命中分片：\(shardNote)")
+            progress("· FTS 命中分片：\(shardNote)")
 
             // 4. 会话显示名解析（contact.db：备注 > 昵称 > 微信号；按账号隔离）
             var displayNames: [String: [String: String]] = [:]
@@ -320,7 +351,7 @@ extension Wxkeep.DbKeysCommand {
                 }
                 displayNames[account] = names
             }
-            print("· 会话名映射 合计 \(displayNames.values.map(\.count).reduce(0, +)) 项 / \(displayNames.count) 账号")
+            progress("· 会话名映射 合计 \(displayNames.values.map(\.count).reduce(0, +)) 项 / \(displayNames.count) 账号")
 
             // 5. 复原判定与导出（纯函数 assembleRecords：账号隔离匹配）
             let assembled = RevokeRecovery.assembleRecords(
@@ -368,19 +399,19 @@ extension Wxkeep.DbKeysCommand {
             // 时 0644 全文聊天记录留存。
             try SafeWrite.overwrite(payload, to: outURL, permissions: 0o600)
 
-            print("复原结果：成功=\(records.count)（含显示名 \(named)）无 FTS 文档（非文本原文为主）=\(assembled.absent) 文档不可解码=\(assembled.undecodable) 被同步覆盖=\(assembled.synced)")
+            progress("复原结果：成功=\(records.count)（含显示名 \(named)）无 FTS 文档（非文本原文为主）=\(assembled.absent) 文档不可解码=\(assembled.undecodable) 被同步覆盖=\(assembled.synced)")
             if !ftsKeyMissing.isEmpty {
-                print("⚠️ \(ftsKeyMissing.count) 个账号 FTS 密钥缺失（\(ftsKeyMissing.joined(separator: "、"))）——"
+                progress("⚠️ \(ftsKeyMissing.count) 个账号 FTS 密钥缺失（\(ftsKeyMissing.joined(separator: "、"))）——"
                       + "其灰条按「无 FTS 文档」计，可能低估可复原量；先 `wxkeep dbkeys capture` 重捕后重跑")
             }
             if !contactKeyMissing.isEmpty {
-                print("⚠️ \(contactKeyMissing.count) 个账号 contact.db 密钥缺失（\(contactKeyMissing.joined(separator: "、"))）——"
+                progress("⚠️ \(contactKeyMissing.count) 个账号 contact.db 密钥缺失（\(contactKeyMissing.joined(separator: "、"))）——"
                       + "该账号显示名缺失（输出回退微信号/原始键）；同因 FTS 缺失则一并按上一行处理")
             }
-            print("输出：\(outURL.path)（0600，含聊天内容——注意保管，勿入仓库）")
+            progress("输出：\(outURL.path)（0600，含聊天内容——注意保管，勿入仓库）")
             for r in records.suffix(max(latest, 0)).reversed() {   // 负值夹 0（同 dbkeys audit）
                 let label = r.name ?? r.chat
-                print("  \(r.time > 0 ? Audit.fmt(r.time) : "?") [\(r.form)] \(label) (\(r.length)B)")
+                progress("  \(r.time > 0 ? Audit.fmt(r.time) : "?") [\(r.form)] \(label) (\(r.length)B)")
             }
             if stdout {
                 for r in records {

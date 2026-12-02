@@ -49,11 +49,42 @@ def main():
     files = {rel: sha256_file(os.path.join(root, rel)) for rel in PROTECTED}
     manifest = {'schema': 1, 'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
                 'files': files}
-    canonical = json.dumps(manifest, sort_keys=True, separators=(',', ':')).encode()
+    # 146 轮 T-26：canonical 规范形补 ensure_ascii=False——兄弟实现
+    # sign_manifest.py 在 124 轮已改（Swift JSONSerialization 对齐），本处
+    # 默认 True 未同步：非 ASCII 字段上两工具签出不同字节 = 签名互不兼容。
+    canonical = json.dumps(manifest, sort_keys=True, separators=(',', ':'),
+                           ensure_ascii=False).encode()
     # 钥型校验（错钥早失败，防静默垃圾签名）——openssl 3/4 的 pkeyutl 支持
     # -rawin Ed25519，直接用原钥签名；不重建临时 PEM（源文件也不得出现
     # PEM 头字面量——CI 的私钥材料防泄漏门会拦，2026-10-26 实历）。
     pem_seed(args.key)
+
+    # 幂等门（146 轮 T-13 同轮扫兄弟位点，与 sign_manifest.py 同语义）：
+    # 哈希一致 **且** 旧 sig 对现有 manifest.json 的 canonical 字节可验才跳过
+    # 重签；验不过（旧 canonical 形/换钥）或验证器不可用 → 保守重签。
+    mpath = os.path.join(root, 'manifest.json')
+    sig_path = os.path.join(root, 'manifest.sig')
+    try:
+        cur = json.load(open(mpath))
+        if isinstance(cur, dict) and cur.get('schema') == manifest['schema'] \
+                and cur.get('files') == files:
+            cur_canonical = json.dumps(cur, sort_keys=True, separators=(',', ':'),
+                                       ensure_ascii=False).encode()
+            verdict = None
+            try:
+                old_sig = base64.b64decode(open(sig_path).read().strip())
+                verdict = verify_openssl(args.key, cur_canonical, old_sig)
+            except (OSError, ValueError):
+                verdict = False   # sig 缺失/非法 base64 → 重签
+            if verdict is True:
+                print(f'清单无变化（哈希一致且旧签名可验，保留 {root} 现有 manifest）')
+                return
+            reason = ('旧签名验证器不可用（LibreSSL？）——保守重签' if verdict is None
+                      else '旧签名验不过 canonical 字节（旧序列化形/换钥）')
+            print(f'⚠ 哈希一致但{reason}（146 轮 T-13）', file=sys.stderr)
+    except (OSError, ValueError):
+        pass
+
     # openssl 4.1.0 起 pkeyutl 对 -in /dev/stdin 走 mmap，管道不可映射即
     # 「failed to use memory-mapped file」（2026-12-02 实证）——落临时文件
     # 再签，3.x 老路径同样兼容。
@@ -67,14 +98,47 @@ def main():
     finally:
         os.unlink(to_sign)
     sig = base64.b64encode(p.stdout).decode()
-    with open(os.path.join(root, 'manifest.json'), 'w') as f:
-        json.dump(manifest, f, indent=1)
-        f.write('\n')
-    with open(os.path.join(root, 'manifest.sig'), 'w') as f:
-        f.write(sig + '\n')
+    # 146 轮 T-07/T-13 同轮：manifest.json/manifest.sig 直写改 tmp+os.replace
+    # 原子写（merge_staging.py 145 轮先例；sign_manifest.py 同轮已改）。
+    for path, content in ((mpath, json.dumps(manifest, indent=1,
+                                              ensure_ascii=False) + '\n'),
+                          (sig_path, sig + '\n')):
+        tmp = path + '.tmp.sign'
+        with open(tmp, 'w') as f:
+            f.write(content)
+        os.replace(tmp, path)
     print(f'manifest.json + manifest.sig written to {root}')
     print(f'  config.json    {files["config.json"][:16]}…')
     print(f'  signatures.json {files["signatures.json"][:16]}…')
+
+
+def verify_openssl(pem_path, message, signature):
+    """旧 sig 对 canonical 字节的 openssl 验签（146 轮 T-13 兄弟位点）。
+    → True / False（签名无效）/ None（验证器不可用——如 LibreSSL 无 -rawin，
+    调用方保守重签）。"""
+    td = tempfile.mkdtemp(prefix='wxkeep-openssl-verify-')
+    try:
+        payload = os.path.join(td, 'm.bin')
+        sigf = os.path.join(td, 'm.sig')
+        pubf = os.path.join(td, 'pub.pem')
+        open(payload, 'wb').write(message)
+        open(sigf, 'wb').write(signature)
+        if subprocess.run(['openssl', 'pkey', '-in', pem_path,
+                           '-pubout', '-out', pubf],
+                          capture_output=True).returncode != 0:
+            return None
+        r = subprocess.run(['openssl', 'pkeyutl', '-verify', '-pubin',
+                            '-inkey', pubf, '-rawin', '-in', payload,
+                            '-sigfile', sigf], capture_output=True)
+        if r.returncode == 0:
+            return True
+        err = (r.stderr or b'').lower()
+        if b'rawin' in err or b'not supported' in err or b'usage' in err:
+            return None
+        return False
+    finally:
+        import shutil
+        shutil.rmtree(td, ignore_errors=True)
 
 
 if __name__ == '__main__':

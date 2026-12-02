@@ -29,6 +29,14 @@ struct Patcher {
         case truncatedFile(offset: UInt64, need: Int)
         /// 145 轮 P3：部分条目缺架构切片（静默丢弃 → 假「N written」半覆盖）。
         case archSliceMissing(identifier: String, skipped: String, planned: Int)
+        /// 146 轮 P1-6：写句柄打不开（只读 dylib / EACCES / 文件缺席）此前是
+        /// 裸 Cocoa 错误——引擎按「可能已写」保守记账 → 白做整 app 重签 +
+        /// 假 [recovery] 行。收编进 PatchError 全族（Phase-2 写循环前抛出，
+        /// 零写入保证），引擎凭类型判零写。
+        case unwritableBinary(path: String, cause: String)
+        /// 146 轮 E-07：addr 在场但坏 hex（restore 反演/合成条目绕过装载期
+        /// 校验的直落点）——此前静默 continue，现在干净拒绝带上下文。
+        case malformedAddr(index: Int, identifier: String, addr: String)
 
         var description: String {
             switch self {
@@ -68,6 +76,12 @@ struct Patcher {
                 "entry #\(i) (target \(id)) has unparseable expected spec \"\(spec)\" — refusing. "
                 + "Bad specs previously fell out of the variant set silently (compactMap), "
                 + "narrowing the write gate with no diagnostic pointer; now a clean rejection."
+            case .unwritableBinary(let path, let cause):
+                "二进制打不开（零写入）：\(path) — \(cause)。"
+                + "只读卷/属主不符时按提示加 sudo，或核对 WeChat.app 权限后重试。"
+            case .malformedAddr(let i, let id, let addr):
+                "entry #\(i) (target \(id)) has malformed hex addr \"\(addr)\" — refusing. "
+                + "Restore-inverted/synthetic entries bypass load-time validation; fix the entry data."
             }
         }
     }
@@ -155,7 +169,12 @@ struct Patcher {
     ) throws -> [EntryOutcome] {
         guard !entries.isEmpty else { throw PatchError.noArchMatched }
         // Dry runs must not require write access (root-owned bundles).
-        let handle = dryRun ? try FileHandle(forReadingFrom: binary) : try FileHandle(forUpdating: binary)
+        let handle: FileHandle
+        do {
+            handle = dryRun ? try FileHandle(forReadingFrom: binary) : try FileHandle(forUpdating: binary)
+        } catch {
+            throw PatchError.unwritableBinary(path: binary.path, cause: error.localizedDescription)
+        }
         defer { try? handle.close() }
 
         let plans = try buildPlans(handle: handle, entries: resolveRecipes(entries, binary: binary),
@@ -294,8 +313,22 @@ struct Patcher {
                 archSkipped.append((index, entry.arch.rawValue))
                 continue
             }
-            guard let addrHex = entry.addr, let va = UInt64(addrHex, radix: 16) else { continue } // recipe entries: M2
-            let fileOffset = try resolveVA(va: va, handle: handle, sliceOffset: slice.offset, arch: entry.arch)
+            // 146 轮 E-07：addr 在场但解不出此前与 recipe 条目同 continue
+            //（静默蒸发=半覆盖无线索）——装载期校验不覆盖 restore 反演/
+            // 测试合成条目，坏 hex 地址直落此处。recipe 条目（addr==nil 且
+            // recipe!=nil）才豁免；addr 在场解不出 = 干净拒绝。
+            var entryVA: UInt64 = 0
+            if let addrHex = entry.addr {
+                guard let va = UInt64(addrHex, radix: 16) else {
+                    throw PatchError.malformedAddr(index: index, identifier: identifier, addr: addrHex)
+                }
+                entryVA = va
+            } else if entry.recipe != nil {
+                continue   // recipe entries: M2（选址延后）
+            } else {
+                continue   // addr/recipe 双缺：装载期已拒，防御性跳过
+            }
+            let fileOffset = try resolveVA(va: entryVA, handle: handle, sliceOffset: slice.offset, arch: entry.arch)
             // 装载期校验覆盖 catalog/signatures 两条主路，但 restore 的反转条目、
             // 测试合成条目与未来数据源仍可能带坏 hex 到这里——强解包 trap 会
             // 把数据错误变成进程崩溃，换成带上下文的干净拒绝。
@@ -323,7 +356,7 @@ struct Patcher {
                 }
                 expected = parsed
             }
-            plans.append(Plan(entry: entry, va: va, asm: asm, expected: expected, fileOffset: fileOffset))
+            plans.append(Plan(entry: entry, va: entryVA, asm: asm, expected: expected, fileOffset: fileOffset))
         }
         guard !plans.isEmpty else { throw PatchError.noArchMatched }
         // 部分条目缺架构切片：显式拒绝并列出（全缺已由 noArchMatched 收口）。

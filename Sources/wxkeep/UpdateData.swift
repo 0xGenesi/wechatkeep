@@ -242,6 +242,12 @@ enum UpdateData {
     /// 回 final（恢复完整旧集——旧集永远是安全基线）；正常的 .bak+final
     /// 并存（上次成功换位的清理失败，窄路径）不动——applySwaps 自身的
     /// 预清逻辑按需处理。清扫失败如实抛（半套态下继续安装可能放大混乱）。
+    /// 146 轮 D-5：补**多文件撕裂窗**——换位中途被杀可留「部分文件已换新
+    ///（final=新 + .bak=旧）+ 其余仍是旧件（无 .bak）」=「新 config + 旧
+    /// manifest」撕裂态（清单门 invalid 拒载，fail-closed 不泄，但安装面
+    /// 瘫痪到重跑且报错不指向根因）。判别：0 < 带 .bak 数 < payload 数 =
+    /// 撕裂在场 → 回滚全部带 .bak 的文件（旧集=安全基线，与单文件窗同
+    /// 哲学）；全带 .bak = 成功换位后的清理残窄路径，不触碰。
     static func sweepCrashResidue(dest: URL, payload: [String]) {
         let fm = FileManager.default
         for rel in payload {
@@ -252,6 +258,20 @@ enum UpdateData {
                 try? fm.moveItem(at: backup, to: final)
                 // move 失败（如 final 突然出现）不视为致命——applySwaps 预清
                 // 会再处理；此处只保证「尽力恢复完整旧集」。
+            }
+        }
+        // 撕裂窗判别与回滚（见头注）。
+        let withBak = payload.filter {
+            fm.fileExists(atPath: dest.appendingPathComponent(".bak-" + $0).path)
+        }
+        if withBak.count > 0, withBak.count < payload.count {
+            for rel in withBak {
+                let final = dest.appendingPathComponent(rel)
+                let backup = dest.appendingPathComponent(".bak-" + rel)
+                if fm.fileExists(atPath: final.path) {
+                    try? fm.removeItem(at: final)   // 撕裂的新件让位给旧集
+                }
+                try? fm.moveItem(at: backup, to: final)
             }
         }
     }

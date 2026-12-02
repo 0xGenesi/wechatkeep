@@ -111,7 +111,12 @@ jobs:
   manifest-sign:
     name: Sign data manifest
     needs: build-and-test
-    if: github.ref == 'refs/heads/master' && github.repository != ''
+    # 146 轮 T-01：job 级 if 缺省隐含 success()——needs 的全矩阵腿任一被
+    # 取消/skip（fail-fast 腿失败、runner 抖动）时本 job 整体 skip，master
+    # 便带着与 config.json 脱节的陈旧清单静默合流（实测 run 46895957013）。
+    # 改 always() && !cancelled()：构建腿失败仍重签（清单只覆盖数据文件
+    # 哈希，构建红不改变 config 的签名需求）；手动取消仍尊重不抢跑。
+    if: always() && !cancelled() && github.ref == 'refs/heads/master' && github.repository != ''
     runs-on: macos-15
     permissions:
       contents: write
@@ -125,14 +130,24 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${RELEASE_SIGNING_KEY:-}" ]; then
-            echo "RELEASE_SIGNING_KEY secret 未配置——跳过签名（数据仍可用，doctor 报 legacy）"
+            # 146 轮 T-01 文案勘误：旧文案「doctor 报 legacy」只对「清单
+            # 不在场」成立——清单在场但与 config.json 脱节（陈旧）时 CLI
+            # 实为 invalid 拒载，跳过签名不是无害降级。
+            echo "RELEASE_SIGNING_KEY secret 未配置——跳过签名。"
+            echo "  · manifest.json 尚不存在：数据面走 legacy 提示，仍可用。"
+            echo "  · manifest.json 已在场：跳过重签即清单与 config.json 脱节，"
+            echo "    CLI 端判 invalid 拒载（非 legacy）——请配置 secret，或人工删除 manifest.json/manifest.sig。"
             exit 0
           fi
-          printf '%s' "$RELEASE_SIGNING_KEY" > /tmp/key.pem
-          python3 -m venv /tmp/signenv
-          /tmp/signenv/bin/pip install --quiet pynacl
-          /tmp/signenv/bin/python tools/sign_manifest.py --key /tmp/key.pem
-          rm -f /tmp/key.pem
+          # 146 轮 T-24：/tmp/key.pem、/tmp/signenv 可预测名——改 mktemp 随机
+          # 名（trap EXIT 兜底清理，失败路径此前漏 rm key.pem）。
+          KEYFILE=$(mktemp)
+          SIGNENV=$(mktemp -d)
+          trap 'rm -f "$KEYFILE"; rm -rf "$SIGNENV"' EXIT
+          printf '%s' "$RELEASE_SIGNING_KEY" > "$KEYFILE"
+          python3 -m venv "$SIGNENV"
+          "$SIGNENV/bin/pip" install --quiet pynacl
+          "$SIGNENV/bin/python" tools/sign_manifest.py --key "$KEYFILE"
           if [ -n "$(git status --porcelain manifest.json manifest.sig)" ]; then
             git config user.name "wxkeep-ci"
             git config user.email "actions@github.com"

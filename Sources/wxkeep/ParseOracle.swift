@@ -89,7 +89,7 @@ enum ParseOracle {
               == 0x0100_000C else {
             throw OracleError.archMismatch(image: "not thin arm64", host: "arm64")
         }
-        let exe = executable ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        let exe = executable ?? URL(fileURLWithPath: ExecutablePath.current())
         // 141 轮 P1-1：挂死 deadline（语料级跑批秒级应完成——挂死=未建模
         // 状态要有出口，父进程不再无限等）。
         let result = Shell.run(exe.path, [
@@ -170,7 +170,7 @@ enum ParseOracle {
               == 0x0100_000C else {
             throw OracleError.archMismatch(image: "not thin arm64", host: "arm64")
         }
-        let exe = executable ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        let exe = executable ?? URL(fileURLWithPath: ExecutablePath.current())
         let result = Shell.run(exe.path, [
             "__parse-oracle-worker", binary.path, "4a7d6ac", corpusDir.path, "treedump",
         ], deadline: 120)

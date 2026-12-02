@@ -20,3 +20,10 @@ config.json.bak.*
 
 # ZCode 会话本地工件
 .zcode/
+
+# 146 轮 T-25：签名私钥常见 PEM 后缀（keys/release.key 单点名之外的一般化
+# 兜底）+ SSOT 原子写残件（145 轮起各写手统一 tmp+os.replace：merge_staging
+# 的 .tmp.merge、machutil.atomic_write 的 .tmp.machutil 等——中断残件不得进
+# git；登记项 config.json.tmp.merge 以 config.json.tmp.* 超集覆盖）
+*.pem
+config.json.tmp.*

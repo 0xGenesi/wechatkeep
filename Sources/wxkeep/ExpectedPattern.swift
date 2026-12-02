@@ -44,6 +44,20 @@ struct ExpectedPattern: Equatable {
             guard let v = s.hexValue else { return nil }
             nibbles.append(v)
         }
+        // 146 轮 P1-2：全通配 expected（每个 nibble 都 don't-care——`?` 或
+        // mask 归零）= 任意字节都过 expected 门，隔离不变量被掏空成「任意
+        // 地址任意 asm」的写原语（sudo patch 的信任边界）。模式必须至少
+        // 钉住一个 nibble。
+        let anyConcrete = nibbles.indices.contains { i in
+            guard nibbles[i] != nil else { return false }
+            if let m = mask {
+                let mNib = m[(i / 2) % m.count]
+                let maskNib = i % 2 == 0 ? mNib >> 4 : mNib & 0xF
+                if maskNib == 0 { return false }
+            }
+            return true
+        }
+        guard anyConcrete else { return nil }
         self.spec = spec
         self.nibbles = nibbles
         self.mask = mask

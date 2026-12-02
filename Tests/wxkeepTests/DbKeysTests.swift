@@ -263,4 +263,92 @@ extension DbKeysTests {
                                         salt: salt2, page: page2)
         #expect(idempotent)
     }
+
+    // MARK: 146 轮：密钥库解析（cwd 依赖收口）
+
+    private func storeFixture() throws -> (root: URL, userData: URL, cwd: URL) {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wxkeep-dbkeys-resolve-\(UUID().uuidString)")
+        let userData = root.appendingPathComponent("userdata")
+        let cwd = root.appendingPathComponent("cwd")
+        try FileManager.default.createDirectory(
+            at: cwd.appendingPathComponent("var/dbkeys"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: userData, withIntermediateDirectories: true)
+        return (root, userData, cwd)
+    }
+
+    /// 解析顺序：--keys → $WXKEEP_DBKEYS → 规范位（在场即用）→ 开发位（待
+    /// 迁入）→ 规范位（待建）。旧序「开发位优先」= 密钥只活在当初跑 capture
+    /// 的那个目录里，换目录全库 RED（146 轮真机实测 36 红）。
+    @Test func storeResolutionPrefersUserDataOverCwd() throws {
+        let (root, userData, cwd) = try storeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let canonical = userData.appendingPathComponent("dbkeys.json")
+        let cwdStore = cwd.appendingPathComponent("var/dbkeys/keys.json")
+
+        let none = DbKeysFiles.resolveStore(explicit: nil, environment: [:], userDataDir: userData, cwdPath: cwd.path)
+        #expect(none.origin == .none && none.url == canonical && none.notes.isEmpty)
+
+        try Data(#"{"secrets":["aa"],"dbs":{}}"#.utf8).write(to: cwdStore)
+        let dev = DbKeysFiles.resolveStore(explicit: nil, environment: [:], userDataDir: userData, cwdPath: cwd.path)
+        #expect(dev.origin == .cwd && dev.url == cwdStore)
+
+        let explicit = DbKeysFiles.resolveStore(explicit: "~/x.json", environment: ["WXKEEP_DBKEYS": "/e.json"],
+                                                userDataDir: userData, cwdPath: cwd.path)
+        #expect(explicit.origin == .explicit && explicit.url.path.hasSuffix("/x.json"))
+        let env = DbKeysFiles.resolveStore(explicit: nil, environment: ["WXKEEP_DBKEYS": "/e.json"],
+                                           userDataDir: userData, cwdPath: cwd.path)
+        #expect(env.origin == .environment && env.url.path == "/e.json")
+
+        try Data(#"{"secrets":[],"dbs":{}}"#.utf8).write(to: canonical)
+        let user = DbKeysFiles.resolveStore(explicit: nil, environment: [:], userDataDir: userData, cwdPath: cwd.path)
+        #expect(user.origin == .userData && user.url == canonical)
+        #expect(user.notes.count == 1 && user.notes[0].contains(cwdStore.path),
+                "规范位与开发位并存：不选开发位，但如实提示它的存在")
+    }
+
+    /// 开发位一次性迁入：内容等值 + 0600 + 原文件保留；迁入后规范位优先，
+    /// 开发位不再被选中（防双库漂移）。
+    @Test func storeAdoptionCopiesCwdStoreToUserData() throws {
+        let (root, userData, cwd) = try storeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fm = FileManager.default
+        let canonical = userData.appendingPathComponent("dbkeys.json")
+        let cwdStore = cwd.appendingPathComponent("var/dbkeys/keys.json")
+        let payload = #"{"dbs":{"acc/message_0.db":"beef"},"secrets":["aa"]}"#
+        try Data(payload.utf8).write(to: cwdStore)
+
+        var resolved = DbKeysFiles.resolveStore(explicit: nil, environment: [:], userDataDir: userData, cwdPath: cwd.path)
+        #expect(resolved.origin == .cwd)
+        DbKeysFiles.adopt(&resolved, userDataDir: userData)
+        #expect(resolved.origin == .adopted && resolved.url == canonical)
+        #expect(resolved.notes.count == 1 && resolved.notes[0].contains(cwdStore.path))
+        #expect(try Data(contentsOf: canonical) == Data(payload.utf8))
+        let perms = ((try? fm.attributesOfItem(atPath: canonical.path)[.posixPermissions]) as? NSNumber)?.intValue
+        #expect(perms == 0o600, "迁入件须 0600（got \(perms.map { String($0, radix: 8) } ?? "?")）")
+        #expect(fm.fileExists(atPath: cwdStore.path), "原文件保留（无损可回退）")
+        #expect(DbKeysFiles.loadStore(at: canonical).dbs["acc/message_0.db"] == "beef")
+
+        let again = DbKeysFiles.resolveStore(explicit: nil, environment: [:], userDataDir: userData, cwdPath: cwd.path)
+        #expect(again.origin == .userData && again.url == canonical)
+    }
+
+    /// 处方分层：空库说「为空」，有钥说「轮换」；都带库路径与条目数——
+    /// 「换目录找错库」不再被指去白跑 7 分钟 capture。
+    @Test func missingKeyPrescriptionNamesStoreAndLayers() {
+        let url = URL(fileURLWithPath: "/u/dbkeys.json")
+        var store = DbKeysStore()
+        let empty = DbKeysFiles.missingKeyPrescription(storeURL: url, store: store, red: 36)
+        #expect(empty.contains("为空") && empty.contains("/u/dbkeys.json") && empty.contains("dbkeys capture"))
+        #expect(!empty.contains("36 库验钥失败"))
+        store.secrets = [String(repeating: "aa", count: 16)]
+        store.dbs = ["acc/message_0.db": String(repeating: "bb", count: 16)]
+        let rotated = DbKeysFiles.missingKeyPrescription(storeURL: url, store: store, red: 2)
+        #expect(!rotated.contains("为空"))
+        #expect(rotated.contains("2 库验钥失败") && rotated.contains("轮换") && rotated.contains("/u/dbkeys.json"))
+        #expect(rotated.contains("secrets 1 / 库钥 1"))
+        let unavailable = DbKeysFiles.unavailableKeyMessage(db: "message_0.db", account: "acc", storeURL: url, store: store)
+        #expect(unavailable.contains("message_0.db") && unavailable.contains("acc") && unavailable.contains("/u/dbkeys.json"))
+        #expect(unavailable.contains("dbkeys check") && unavailable.contains("dbkeys capture"))
+    }
 }

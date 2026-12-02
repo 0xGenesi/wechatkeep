@@ -364,6 +364,13 @@ def main():
     if args.negative_controls and args.patched:
         ap.error("--negative-controls 与 --patched 互斥（双评审 P2：此前组合"
                  "会静默跳过 patched 检查且退出码 0）")
+    # 146 轮 T-23：--build 无数字校验——build 拼进 var/wxarm 路径与日志名，
+    # 正则门 ^[0-9]+$（append 动作逐个校验）。
+    import re
+    for b in (args.build or []):
+        if not re.fullmatch(r"[0-9]+", b):
+            ap.error(f"--build 须为纯数字构建号（得到 {b!r}）——"
+                     "防路径逃逸（146 轮 T-23）")
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}"
     out = Tee(os.path.join(ROOT, "var", "logs", f"isa-diff-{stamp}.txt"))

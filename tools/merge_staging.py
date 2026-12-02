@@ -8,72 +8,124 @@ merge_staging.py — var/staging/<build>.json 合入 config.json。
   - 隔离回填（backfill 列表）对目录条目就地补 expected（值 = CDN 原版实读）
   - 写前备份 config.json；写后报告增量统计
 
-用法: python3 tools/merge_staging.py [--staging-dir var/staging] [--dry-run]
+146 轮 T-04：坏 staging 文件（缺 targets 键等结构病）单文件隔离 + 末尾汇总，
+不再让 KeyError 杀整轮。146 轮 T-05：staging 输入带新鲜度隔离（mtime 超阈值
+拒绝，--force 豁免）与同址冲突门（同 build/arch/addr 但 asm/expected 不一致
+即整体报错拒写）——145 轮「同址静默跳过不比对」事故的工具层封堵。
+
+用法: python3 tools/merge_staging.py [--staging-dir var/staging] [--dry-run] [--force]
 """
 import argparse
 import glob
 import json
 import os
 import shutil
+import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
+# 146 轮 T-05：staging 输入新鲜度阈值——超过即视为陈留（忘记轮转清理的
+# 旧批次），拒绝并入。--force 显式豁免。
+STALE_DAYS = 7
 
-def merge(cfg, report):
+
+def entry_conflicts(cur, new):
+    """同址条目是否实质冲突（146 轮 T-05）。
+    asm 双方在场且不同 → 冲突；expected 双方在场且零交集 → 冲突
+    （expected 是多变体白名单，含通配形态——交集判兼容，宁误报不漏报）。
+    一方缺字段不判冲突（隔离回填/增量形态，属既有「目录优先」语义）。"""
+    ca, na = cur.get("asm"), new.get("asm")
+    if ca is not None and na is not None and ca != na:
+        return True
+    ce, ne = cur.get("expected"), new.get("expected")
+    if ce and ne and not (set(ce) & set(ne)):
+        return True
+    return False
+
+
+def merge(cfg, staging_dir, force=False):
+    """→ (added, backfilled, new_versions, skipped_files, stale_files, conflicts)。
+    146 轮 T-17：staging_dir/force 参数化（此前读全局 args）。
+    146 轮 T-04：逐文件独立 try/except——坏文件 stderr 报告跳过并计数。"""
     added = backfilled = new_versions = 0
-    for path in sorted(glob.glob(
-            os.path.join(args.staging_dir, "*.json"))):
+    skipped = stale = 0
+    conflicts = []
+    now = time.time()
+    for path in sorted(glob.glob(os.path.join(staging_dir, "*.json"))):
         name = os.path.basename(path)
-        # 145 轮 P3：坏 staging 文件此前毁掉整次合并（json.load 裸抛）——
-        # 单文件隔离 + 汇总（fetch_zsbai_full.py:313 故障隔离同款范式）。
+        # 146 轮 T-05：merge 前对每个输入报 mtime 年龄；超阈值拒绝并入
+        # （--force 豁免或轮转清理 var/staging）。
+        age_days = (now - os.path.getmtime(path)) / 86400
+        print(f"  staging {name}: mtime 年龄 {age_days:.1f} 天")
+        if age_days > STALE_DAYS and not force:
+            print(f"  ⚠ 陈旧 staging 隔离：{name} 超过 {STALE_DAYS} 天——跳过"
+                  f"（--force 豁免，或轮转清理 {staging_dir}）")
+            stale += 1
+            continue
         try:
             st = json.load(open(path))
-        except (OSError, ValueError) as e:
-            print(f"  ⚠ 跳过坏 staging 文件 {name}: {e}")
-            continue
-        if "build" not in st:
-            # 单 target 文件（<build>.<family>.<arch>.json，locate_*/几何派生
-            # 的裸 target 对象）→ 包装成整建形态；其余点号文件 = 验证分组，跳过
-            if not ("identifier" in st and "entries" in st
-                    and name.split(".")[0].isdigit()):
-                continue
-            st = {"build": name.split(".")[0], "targets": [st]}
-        build = st["build"]
-        v = next((x for x in cfg if x["version"] == build), None)
-        if v is None:
-            v = {"version": build, "targets": []}
-            cfg.append(v)
-            new_versions += 1
-        for t in st["targets"]:
-            ct = next((x for x in v["targets"]
-                       if x["identifier"] == t["identifier"]
-                       and (x.get("binary") or "") == (t.get("binary") or "")), None)
-            if ct is None:
-                nt = {"identifier": t["identifier"],
-                      "binary": t.get("binary", "Contents/Resources/wechat.dylib"),
-                      "entries": t["entries"]}
-                v["targets"].append(nt)
-                added += len(t["entries"])
-                continue
-            have = {(e["arch"], e.get("addr")) for e in ct["entries"]}
-            for e in t["entries"]:
-                if (e["arch"], e.get("addr")) not in have:
-                    ct["entries"].append(e)
-                    added += 1
-        for b in st.get("backfill", []):
-            if "expected" not in b:
-                continue
-            for ct in v["targets"]:
-                if ct["identifier"] != b["identifier"]:
+            if "build" not in st:
+                # 单 target 文件（<build>.<family>.<arch>.json，locate_*/几何派生
+                # 的裸 target 对象）→ 包装成整建形态；其余点号文件 = 验证分组，跳过
+                if not ("identifier" in st and "entries" in st
+                        and name.split(".")[0].isdigit()):
                     continue
+                st = {"build": name.split(".")[0], "targets": [st]}
+            build = st["build"]
+            # 146 轮 T-04：try 此前只包 json.load——缺 targets 键等结构病在
+            # 下面 KeyError 杀整轮；现在整个逐文件处理都在隔离区内。
+            targets = st["targets"]
+            v = next((x for x in cfg if x["version"] == build), None)
+            if v is None:
+                v = {"version": build, "targets": []}
+                cfg.append(v)
+                new_versions += 1
+            for t in targets:
+                ct = next((x for x in v["targets"]
+                           if x["identifier"] == t["identifier"]
+                           and (x.get("binary") or "") == (t.get("binary") or "")), None)
+                if ct is None:
+                    nt = {"identifier": t["identifier"],
+                          "binary": t.get("binary", "Contents/Resources/wechat.dylib"),
+                          "entries": t["entries"]}
+                    v["targets"].append(nt)
+                    added += len(t["entries"])
+                    continue
+                have = {}
                 for e in ct["entries"]:
-                    if (e["arch"] == b["arch"] and e.get("addr") == b["addr"]
-                            and not e.get("expected")):
-                        e["expected"] = b["expected"]
-                        backfilled += 1
-    return added, backfilled, new_versions
+                    have.setdefault((e["arch"], e.get("addr")), e)
+                for e in t["entries"]:
+                    key = (e["arch"], e.get("addr"))
+                    if key not in have:
+                        ct["entries"].append(e)
+                        added += 1
+                    elif entry_conflicts(have[key], e):
+                        # 146 轮 T-05：同址不再静默跳过——asm/expected 不同即
+                        # 冲突登记（写盘前整体报错，145 轮事故根因封堵）。
+                        cur = have[key]
+                        conflicts.append(
+                            f"{name} build={build} {t['identifier']} "
+                            f"{e['arch']}@{e.get('addr')}: 目录 asm={cur.get('asm')}"
+                            f"/expected={cur.get('expected')} vs staging asm={e.get('asm')}"
+                            f"/expected={e.get('expected')}")
+            for b in st.get("backfill", []):
+                if "expected" not in b:
+                    continue
+                for ct in v["targets"]:
+                    if ct["identifier"] != b["identifier"]:
+                        continue
+                    for e in ct["entries"]:
+                        if (e["arch"] == b["arch"] and e.get("addr") == b["addr"]
+                                and not e.get("expected")):
+                            e["expected"] = b["expected"]
+                            backfilled += 1
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as e:
+            print(f"  ⚠ 跳过坏 staging 文件 {name}: "
+                  f"{type(e).__name__}: {e}")
+            skipped += 1
+    return added, backfilled, new_versions, skipped, stale, conflicts
 
 
 if __name__ == "__main__":
@@ -81,11 +133,23 @@ if __name__ == "__main__":
     ap.add_argument("--staging-dir", default=os.path.join(ROOT, "var/staging"))
     ap.add_argument("--config", default=os.path.join(ROOT, "config.json"))
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--force", action="store_true",
+                    help="豁免陈旧 staging 隔离（>7 天仍并入；146 轮 T-05）")
     args = ap.parse_args()
 
     cfg = json.load(open(args.config))
-    added, backfilled, new_versions = merge(cfg, args)
-    print(f"新增条目 {added}，隔离回填 {backfilled}，新构建号 {new_versions}")
+    added, backfilled, new_versions, skipped, stale, conflicts = \
+        merge(cfg, args.staging_dir, force=args.force)
+    # 146 轮 T-04：末尾汇总（坏文件/陈旧隔离计数与新增统计同行可见）
+    print(f"新增条目 {added}，隔离回填 {backfilled}，新构建号 {new_versions}"
+          f"；坏文件跳过 {skipped}，陈旧隔离 {stale}")
+    if conflicts:
+        # 146 轮 T-05：同址冲突必须报错而非静默跳过——数据面两套字节必然
+        # 有一套是错的，人工裁决前拒绝写盘（--force 不豁免冲突，只豁免陈旧）。
+        print(f"\n✗ {len(conflicts)} 条同址冲突（146 轮 T-05）：", file=sys.stderr)
+        for c in conflicts:
+            print(f"  ✗ {c}", file=sys.stderr)
+        sys.exit("同址冲突——拒绝合并写盘（人工核对 staging 与目录哪套字节为真）")
     if args.dry_run:
         print("dry-run: 不写回")
         raise SystemExit(0)

@@ -63,9 +63,11 @@ def main():
         sys.exit(1)
     tm = ("/Library/Developer/CommandLineTools/usr/lib/swift/host/"
           "plugins/testing/libTestingMacros.dylib")
-    scratch = "/tmp/l2-fresh-scratch"
+    # 146 轮 T-24：/tmp/l2-fresh-scratch 可预测名 → mkdtemp 随机名（独立
+    # scratch 防楔死语义不变：mkdtemp 天然全新路径）。
     import shutil
-    shutil.rmtree(scratch, ignore_errors=True)
+    import tempfile
+    scratch = tempfile.mkdtemp(prefix="l2-fresh-scratch-")
     out = ""
     for attempt in range(5):
         r = subprocess.run(["swift", "test", "--disable-sandbox",

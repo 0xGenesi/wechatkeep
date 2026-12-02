@@ -13,6 +13,7 @@ backfill_expected.py — 为隔离区条目（缺 expected 溯源字节）回填
 安全: 只读官方归档与本地 dylib；写回前自动备份 config。
 """
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -83,13 +84,15 @@ def read_bytes_at(slices, arch, addr_hex, count):
 def archive_releases():
     """优先读随仓库的 tools/archive_index.json（zsbai 历史版本不变，仅新增），
     runner 对外部仓库的 GITHUB_TOKEN 等于匿名（60/h 共享 IP 必 403）。
-    缺 index 时才拉 API（GH_TOKEN 环境变量可提供 PAT 级配额）。"""
+    缺 index 时才拉 API（GH_TOKEN 环境变量可提供 PAT 级配额）。
+    → [(tag, url, digest)]；digest 为 GitHub API 的 "sha256:<hex>"（146 轮
+    T-12：zsbai asset 下载校验用；index 老条目无该字段则空串 → 落魔数门）。"""
     import os
     idx = os.path.join(os.path.dirname(os.path.abspath(__file__)), "archive_index.json")
     if os.path.exists(idx):
         data = json.load(open(idx))
         print("  归档 index（本地）:", len(data))
-        return [(d["tag"], d["url"]) for d in data]
+        return [(d["tag"], d["url"], d.get("digest", "")) for d in data]
     headers = {"User-Agent": "wxkeep-backfill"}
     if os.environ.get("GH_TOKEN"):
         headers["Authorization"] = f"Bearer {os.environ['GH_TOKEN']}"
@@ -109,8 +112,27 @@ def archive_releases():
         for rel in rels:
             for a in rel.get("assets", []):
                 if a["name"].endswith(".dmg"):
-                    out.append((rel["tag_name"], a["browser_download_url"]))
+                    out.append((rel["tag_name"], a["browser_download_url"],
+                                a.get("digest", "")))
     return out
+
+
+def verify_dmg_download(path, digest):
+    """146 轮 T-12：下载完整性门。digest（GitHub API "sha256:<hex>"）在
+    场 → sha256 硬校验；缺席 → 魔数弱校验（xz 流头/UDIF koly 尾块）并在
+    日志明示「未校验哈希」。返回 (ok, note)。"""
+    if digest:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        want = digest[7:] if digest.startswith("sha256:") else digest
+        if h.hexdigest() != want:
+            return False, "sha256 不符（下载损坏）"
+        return True, "sha256 校验通过"
+    if not machutil.dmg_magic_ok(path):
+        return False, "魔数校验失败（非 xz/非 UDIF dmg——半截或内容漂移）"
+    return True, "未校验哈希（源无 digest）——已验魔数（xz/koly）"
 
 
 def decompress_if_xz(path):
@@ -233,7 +255,7 @@ def main():
                 if t and t not in cands: cands.append(t)
             if hint:
                 base = hint.rsplit(".", 1)[0]
-                for t, _ in releases:
+                for t, _u, _dg in releases:
                     if t.startswith(base) and t not in cands and len(cands) < 8:
                         cands.append(t)
             # CDN 构建归档直链排最前（hints 给出营销版本即可构造）
@@ -242,10 +264,12 @@ def main():
             candidates = cands
             done = False
             for tag in candidates:
+                digest = ""      # CDN 直链无 digest 源——落魔数门（146 轮 T-12）
                 if tag.startswith("cdn:"):
                     url = CDN_URL_FMT.format(ver=tag[4:], build=version)
                 else:
-                    url = next((u for t, u in releases if t == tag), None)
+                    url, digest = next(((u, dg) for t, u, dg in releases if t == tag),
+                                       (None, ""))
                 if not url:
                     continue
                 if tag in tagmap and tagmap[tag] != version and hit_tag is None:
@@ -277,6 +301,13 @@ def main():
                         print(f"      下载不完整: {actual}/{expected} 字节，跳过 {tag}")
                         continue
                     print(f"      下载 {actual/1048576:.0f}MB")
+                    # 146 轮 T-12：下载完整性门——digest 在场 sha256 硬校验，
+                    # 缺席至少魔数校验并明示「未校验哈希」。
+                    ok_dl, note_dl = verify_dmg_download(dmg.name, digest)
+                    if not ok_dl:
+                        print(f"      {note_dl}，跳过 {tag}")
+                        continue
+                    print(f"      {note_dl}")
                     dylib, build = mount_read_build_and_extract(dmg.name)
                 except Exception as e:
                     # 单个归档损坏（XZ corrupt 等）只跳过该候选，不中止整轮
@@ -335,7 +366,12 @@ def main():
     shutil.copy(args.config, bak)
     # indent 与仓库 SSOT 写手一致（merge_staging.py / derive_build_from_cdn.py
     # 均为 indent=1）——不一致时一次回填会以纯格式差异重排整个文件
-    json.dump(cfg, open(args.config, "w"), indent=1, ensure_ascii=False)
+    # 146 轮 T-07：直写改 tmp + os.replace 原子写（merge_staging.py 145 轮
+    # 先例）——磁盘满/进程被杀不再留半截 config.json。
+    tmp = args.config + ".tmp.backfill"
+    with open(tmp, "w") as f:
+        json.dump(cfg, f, indent=1, ensure_ascii=False)
+    os.replace(tmp, args.config)
     print(f"回填 {filled} 条, 失败 {missed} 条; 备份 {bak}")
 
 

@@ -83,9 +83,15 @@ enum Resigner {
     /// without disable-library-validation the first framework load aborts after
     /// re-signing strips the Tencent team id; without unsigned-executable-memory
     /// wechat.dylib gets SIGKILLed when it jumps into plain mmap'd RX pages.
+    /// get-task-allow（146 轮 P1-3）：dbkeys capture 的 lldb 断点需要调试
+    /// 权限——此前只有历史上手工重签的微信带它，patch 重签不注入 → capture
+    /// 的前置处方「先 wxkeep patch 再 capture」是死循环（密钥轮换后取不回）。
+    /// 本机自用域内注入（与 disable-library-validation 同级信任决策）；
+    /// 已带该键的镜像幂等跳过。
     static let injectedKeys: [String: Bool] = [
         "com.apple.security.cs.disable-library-validation": true,
         "com.apple.security.cs.allow-unsigned-executable-memory": true,
+        "com.apple.security.get-task-allow": true,
     ]
 
     static func capture(app: URL) throws -> Snapshot {

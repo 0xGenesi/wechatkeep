@@ -41,11 +41,16 @@ def run_group(name, dylib, entries):
     # 2026-10-17 实证：抖动可以连发 3 次耗尽 2 档重试（270133 首跑整组假红、
     # 立即重跑全过）。加到 4 档重试 + 重试间 2s 冷却，压掉连发宏插件失败窗口。
     for attempt in range(5):
-        r = subprocess.run(
-            ["swift", "test", "--filter", "BackfillRoundtrip"],
-            capture_output=True, text=True, cwd=ROOT, timeout=600, env=dict(
-                os.environ,
-                WXKEEP_BACKFILL_DYLIB=dylib, WXKEEP_BACKFILL_JSON=open(jf).read()))
+        try:
+            r = subprocess.run(
+                ["swift", "test", "--filter", "BackfillRoundtrip"],
+                capture_output=True, text=True, cwd=ROOT, timeout=600, env=dict(
+                    os.environ,
+                    WXKEEP_BACKFILL_DYLIB=dylib, WXKEEP_BACKFILL_JSON=open(jf).read()))
+        except subprocess.TimeoutExpired:
+            # 146 轮 T-14：600s 超时此前裸抛 TimeoutExpired 杀整轮（后续组
+            # 全部不跑、无汇总）。按组语义转干净 FAIL 行，其余组继续。
+            return False, "swift test 600s 超时（挂死/机器过载；146 轮 T-14 转干净报错）"
         out = r.stdout + r.stderr
         if "skipped:" in out:
             return False, "harness 静默跳过（环境变量/路径问题）"
@@ -66,6 +71,12 @@ def main():
     ap.add_argument("--build", required=True)
     args = ap.parse_args()
     build = args.build
+    # 146 轮 T-23：--build 无数字校验——build 拼进 var/staging|var/wxarm
+    # 路径（../ 逃逸面）。正则门 ^[0-9]+$。
+    import re
+    if not re.fullmatch(r"[0-9]+", build):
+        sys.exit(f"--build 须为纯数字构建号（得到 {build!r}）——"
+                 "防路径逃逸（146 轮 T-23）")
     staging = os.path.join(ROOT, "var/staging", f"{build}.json")
     x64 = os.path.join(ROOT, "var/wxarm", f"{build}_x64.dylib")
     arm = os.path.join(ROOT, "var/wxarm", f"{build}_arm64.dylib")

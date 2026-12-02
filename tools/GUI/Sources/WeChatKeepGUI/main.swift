@@ -4,7 +4,10 @@
 // GUI 不做提权（那是特权助手要解决的独立课题），改为把 doctor 给出的
 // next_command 一键复制 / 一键在终端执行——诚实且无攻击面。
 //
-// CLI 定位顺序：环境变量 WXKEEP_GUI_CLI → 可执行文件同目录 → /usr/local/bin/wxkeep。
+// CLI 定位顺序（146 轮 P3：头注释同步现状——145 轮起已补 Apple Silicon
+// brew 默认位，旧注释漏列）：环境变量 WXKEEP_GUI_CLI → 可执行文件同目录 →
+// /opt/homebrew/bin/wxkeep（Apple Silicon brew 前缀）→ /usr/local/bin/wxkeep
+// （Intel brew 位）。
 
 import AppKit
 
@@ -33,117 +36,320 @@ struct DoctorReport {
     }
 }
 
+/// overall → 人话（146 轮 P2：补 mixed / unsupported_build 两态映射——
+/// 此前落 key 原文；口径对齐 CLI doctor 注释「overall == mixed 半套态 /
+/// unsupported_build 微信构建目录不识（数据待更新）」WxkeepCLI.swift 同段）。
 let overallText: [String: String] = [
     "protected": "✅ 已防护",
     "partial": "🟡 部分防护",
     "unprotected": "⛔️ 未防护",
+    "mixed": "🟠 半套态（部分点位已打补丁——按下方处方处置）",
+    "unsupported_build": "❔ 微信构建不识（数据待更新——先跑 wxkeep update-data）",
 ]
 
-/// 带期限的管道读（145 轮 P2）：doctor 挂死时不再永久阻塞——阻塞式
-/// readDataToEndOfFile 放后台线程，限期轮询结果；期限到即返回已收字节
-/// （可能为空）。GUI 侧不 kill 子进程（进程表留尾可由用户重试自愈）。
-extension FileHandle {
-    func readDataToEndOfFile(deadline: TimeInterval) -> Data {
-        final class Box {
+/// overall → 菜单栏图标（146 轮 P2：mixed/unsupported_build 显式映射，
+/// 不再与 unprotected 共用默认 ⚠️）。
+let overallIcons: [String: String] = [
+    "protected": "🛡",
+    "partial": "🧯",
+    "unprotected": "⚠️",
+    "mixed": "🧯",
+    "unsupported_build": "❔",
+]
+
+/// 期望的 CLI 版本（146 轮 P2 G-05 版本握手）：与 Sources/wxkeep/
+/// WxkeepCLI.swift 的 WxkeepVersion.current 同步 bump——GUI 随仓库发版，
+/// 机器上的 CLI 落后（如 brew 仍在 0.2.17）时首行提示 brew upgrade。
+let expectedCLIVersion = "0.2.20"
+
+/// 146 轮 P2 G-02：子进程收口统一走 SafeRun——terminationHandler + 整体
+/// 超时 + 超时强杀。此前 runDoctor 在串行队列内 readDataToEndOfFile
+/// (deadline: 15s) 之后**裸 waitUntilExit**：doctor 子进程挂过 15s 时
+/// readData 超时返回，waitUntilExit 永久阻塞队列——此后所有刷新永不执行
+///（菜单永久停在旧值）。现保证 timeout 内必然返回，且超时路径 SIGTERM →
+/// 2s 宽限 → SIGKILL 把进程收掉（管道 EOF → 读侧 handler 收尾），队列不死。
+/// G-05 同轮：stderr 不再丢 /dev/null——readabilityHandler 进环形缓冲
+///（只留最后 ~2KB），随 Outcome 上浮（UI 展示 + NSLog）。
+enum SafeRun {
+    struct Outcome {
+        var stdout = Data()
+        var stderrTail = ""
+        var exitCode: Int32?
+        var timedOut = false
+        var launchError: String?
+    }
+
+    /// stderr 环形缓冲上限（只留尾巴，够判「挂在哪」）。
+    static let stderrTailLimit = 2048
+    /// stdout 累积上限：doctor JSON 远小于此；越限继续排空（防管道塞死）
+    /// 但不再累积——防御性上限，防异常 CLI 刷爆内存。
+    static let stdoutLimit = 8 * 1024 * 1024
+
+    static func run(executableURL: URL, arguments: [String], timeout: TimeInterval) -> Outcome {
+        var out = Outcome()
+        let p = Process()
+        p.executableURL = executableURL
+        p.arguments = arguments
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        p.standardOutput = outPipe
+        p.standardError = errPipe
+
+        final class PipeBox {
             let lock = NSLock()
             var data = Data()
-            var done = false
+            var eof = false
         }
-        let box = Box()
-        let thread = Thread {
-            let d = self.readDataToEndOfFile()
-            box.lock.lock(); box.data = d; box.done = true; box.lock.unlock()
+        let outBox = PipeBox()
+        let errBox = PipeBox()
+
+        // 读侧全异步（readabilityHandler 在后台队列回调）：进程退出/被杀 →
+        // 管道 EOF（availableData 为空）→ handler 自行摘除。没有任何阻塞读，
+        // 队列线程只等信号量——这是 G-02「队列不死」的关键。
+        outPipe.fileHandleForReading.readabilityHandler = { fh in
+            let d = fh.availableData
+            if d.isEmpty {
+                fh.readabilityHandler = nil
+                outBox.lock.lock(); outBox.eof = true; outBox.lock.unlock()
+                return
+            }
+            outBox.lock.lock()
+            if outBox.data.count < stdoutLimit { outBox.data.append(d) }
+            outBox.lock.unlock()
         }
-        thread.name = "wxkeep-gui-doctor-read"
-        thread.start()
-        let until = Date().addingTimeInterval(deadline)
-        while Date() < until {
-            box.lock.lock(); let done = box.done; box.lock.unlock()
-            if done { break }
-            Thread.sleep(forTimeInterval: 0.05)
+        errPipe.fileHandleForReading.readabilityHandler = { fh in
+            let d = fh.availableData
+            if d.isEmpty {
+                fh.readabilityHandler = nil
+                errBox.lock.lock(); errBox.eof = true; errBox.lock.unlock()
+                return
+            }
+            errBox.lock.lock()
+            errBox.data.append(d)
+            if errBox.data.count > stderrTailLimit {
+                errBox.data = Data(errBox.data.suffix(stderrTailLimit))
+            }
+            errBox.lock.unlock()
         }
-        box.lock.lock(); defer { box.lock.unlock() }
-        return box.data
+
+        let sem = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in sem.signal() }
+        do { try p.run() } catch {
+            // 启动失败（ENOENT 等）：摘 handler 防闭包悬挂，直接返回。
+            outPipe.fileHandleForReading.readabilityHandler = nil
+            errPipe.fileHandleForReading.readabilityHandler = nil
+            out.launchError = "\(error)"
+            return out
+        }
+        out.timedOut = sem.wait(timeout: .now() + timeout) == .timedOut
+        if out.timedOut {
+            // 先 SIGTERM 给 doctor 自清理机会；2s 不退再 SIGKILL（kill 后
+            // 进程必死，第二次 wait 只是兜底，理论不会再超时）。SIGKILL 走
+            // POSIX kill(pid, sig)——Apple SDK 的 Process 只有 terminate()
+            //（SIGTERM）/interrupt()（SIGINT），没有 kill() 成员。
+            p.terminate()
+            if sem.wait(timeout: .now() + 2) == .timedOut {
+                kill(p.processIdentifier, SIGKILL)
+                _ = sem.wait(timeout: .now() + 2)
+            }
+        }
+        // terminationStatus 只在进程已退出时合法（sem 成功即 handler 已发；
+        // 兜底再查 isRunning 防极端路径读垃圾值）。
+        if !p.isRunning { out.exitCode = p.terminationStatus }
+        // 进程已死 → EOF 已到/将至；短暂 join 读侧收齐最后一批字节（≤2s），
+        // 不阻塞队列——超不了总期限的量级。
+        let joinDeadline = Date().addingTimeInterval(2)
+        while Date() < joinDeadline {
+            outBox.lock.lock(); let outDone = outBox.eof; outBox.lock.unlock()
+            errBox.lock.lock(); let errDone = errBox.eof; errBox.lock.unlock()
+            if outDone && errDone { break }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        outBox.lock.lock(); out.stdout = outBox.data; outBox.lock.unlock()
+        errBox.lock.lock()
+        // lossy 解码：尾巴可能切在多字节 UTF-8 中间，不能因半个字丢整段。
+        out.stderrTail = String(decoding: errBox.data, as: UTF8.self)
+        errBox.lock.unlock()
+        return out
     }
+}
+
+/// 146 轮 P2 G-05：与 CLI 的版本握手结果（启动时跑一次 `wxkeep --version`）。
+enum CliVersionCheck {
+    case unchecked
+    case ok(found: String)
+    /// CLI 落后于 GUI 期望版本（如 brew 还在 0.2.17、仓库已 0.2.20）。
+    case behind(found: String)
+    /// 全候选位都没有可执行的 wxkeep。
+    case notFound
+    /// --version 调用异常（启动失败/非零退出/输出不像版本号）。
+    case unreadable(detail: String)
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    /// CLI 定位顺序（145 轮 P1 修）：环境变量 → 可执行文件同目录 →
-    /// Apple Silicon brew 默认位（/opt/homebrew/bin，2020 后全部 Mac 的
-    /// brew 前缀）→ Intel brew 位。此前缺 /opt/homebrew = 最常见安装形态
-    /// 下 GUI 永远读不到 CLI。
-    var cliCandidates: [String] {
-        var out: [String] = []
-        if let p = ProcessInfo.processInfo.environment["WXKEEP_GUI_CLI"] { out.append(p) }
+    /// doctor 子进程挂死收口（146 轮 G-02：SafeRun 整体超时 + 强杀）。145 轮
+    /// 用过 15s 的读期限；现放宽到 30s——doctor 内部跑 codesign/spctl/崩溃
+    /// 扫描，慢盘冷缓存下 15s 偏紧；关键是「必然返回」，不再是裸 waitUntilExit。
+    let doctorTimeout: TimeInterval = 30
+
+    // MARK: CLI 定位
+
+    /// CLI 绝对路径。146 轮复核补充：原 lazy var cliPath 首次访问发生在
+    /// doctorQueue 后台线程，与主线程读回退提示存在竞态——现改为启动时
+    ///（主线程）resolveCLI() 一次性定死。
+    private(set) var cliPath = ""
+    /// 146 轮 P2：WXKEEP_GUI_CLI 指定的路径不可执行时不再**静默回退**——
+    /// 记提示进 UI（此前环境变量指错路径只会在菜单深处看到错误路径，用户
+    /// 不知道自己设的变量没生效）。
+    private(set) var cliEnvFallbackNote: String?
+    /// 全候选位都找不到可执行 wxkeep 时的提示（连同候选序一起展示）。
+    private(set) var cliMissingNote: String?
+
+    /// 定位顺序（145 轮 P1 修 + 146 轮注释同步）：环境变量 → 可执行文件
+    /// 同目录 → Apple Silicon brew 默认位（/opt/homebrew/bin，2020 后全部
+    /// Mac 的 brew 前缀）→ Intel brew 位。此前缺 /opt/homebrew = 最常见
+    /// 安装形态下 GUI 永远读不到 CLI。
+    func resolveCLI() {
+        let env = ProcessInfo.processInfo.environment["WXKEEP_GUI_CLI"]
         let beside = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
             .appendingPathComponent("wxkeep").path
-        out += [beside, "/opt/homebrew/bin/wxkeep", "/usr/local/bin/wxkeep"]
-        return out
+        let candidates = [env, beside, "/opt/homebrew/bin/wxkeep", "/usr/local/bin/wxkeep"]
+            .compactMap { $0 }
+        for c in candidates {
+            if FileManager.default.isExecutableFile(atPath: c) { cliPath = c; break }
+            if c == env {
+                cliEnvFallbackNote = "WXKEEP_GUI_CLI 指定的路径不可执行：\(env ?? "?")（已回退自动定位）"
+            }
+        }
+        if cliPath.isEmpty {
+            cliPath = candidates.last ?? "/usr/local/bin/wxkeep"
+            cliMissingNote = "未找到可执行的 wxkeep（找过：\(candidates.joined(separator: " → "))）"
+        }
     }
-    lazy var cliPath: String = {
-        cliCandidates.first { FileManager.default.isExecutableFile(atPath: $0) }
-            ?? cliCandidates.last!
-    }()
+
+    // MARK: 状态
+
+    enum Phase { case firstLoad, ready, failed }
+    /// 首轮 doctor 前后与失败态的区分（146 轮 P2：首轮不空白菜单、失败有
+    /// 独立图标且下一轮成功后复位）。
+    private(set) var phase: Phase = .firstLoad
     var lastReport: DoctorReport?
+    /// 最近一轮 doctor 的 stderr 尾巴（146 轮 G-05：失败时 UI 展示 + NSLog）。
+    private(set) var lastStderrTail = ""
+    /// 最近一轮 doctor 是否超时强杀（失败分支给专门文案，与普通失败区分）。
+    private(set) var lastTimedOut = false
+    /// 版本握手结果（启动时算一次；只在主线程写）。
+    private(set) var cliVersionCheck: CliVersionCheck = .unchecked
+
     let doctorQueue = DispatchQueue(label: "wxkeep.gui.doctor", qos: .userInitiated)
-    /// doctor 子进程挂死收口（141 轮 CLI 侧同款教训对齐到 GUI：无超时的
-    /// readDataToEndOfFile 会让菜单展开永久挂住）。
-    let doctorTimeout: TimeInterval = 15
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         statusItem.button?.title = "🛡"
+        resolveCLI()
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
-        refresh(nil)
+        // 146 轮 P2：启动即渲染「检查中…」，首轮 doctor 前不再空白菜单。
+        rebuildMenu(nil)
+        doctorQueue.async { [weak self] in
+            guard let self else { return }
+            let vc = self.computeVersionCheck()   // G-05：启动握手一次
+            let outcome = self.runDoctor()
+            DispatchQueue.main.async {
+                self.cliVersionCheck = vc
+                self.apply(outcome)
+            }
+        }
     }
 
     /// 145 轮 P2：refresh 改后台队列 + 主线程回 UI——菜单展开回调里同步
     /// waitUntilExit 会让每次点图标 UI 冻结到 doctor 跑完（doctor 内部跑
     /// codesign/spctl/崩溃扫描，秒级）；先渲染 lastReport 旧值再异步刷新。
+    /// 146 轮 G-02：子进程收口改 SafeRun——串行队列内最长阻塞 doctorTimeout
+    /// 必然返回（超时强杀），不再可能被裸 waitUntilExit 永久卡死。
     @objc func refresh(_ sender: Any?) {
-        if let r = lastReport { rebuildMenu(r) }
+        rebuildMenu(lastReport)   // nil 时按 phase 渲染「检查中…」或失败态
         doctorQueue.async { [weak self] in
             guard let self else { return }
-            let report = self.runDoctor()
-            DispatchQueue.main.async {
-                self.lastReport = report
-                self.rebuildMenu(report)
-            }
+            let outcome = self.runDoctor()
+            DispatchQueue.main.async { self.apply(outcome) }
         }
     }
 
-    func runDoctor() -> DoctorReport? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: cliPath)
-        p.arguments = ["doctor", "--json"]
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return nil }
-        // 有 JSON 即信任（145 轮 doctor 退出码合同：非零=需处置信号面，
-        // 报告本身仍然有效——退出码只作状态图标诊断，不再吞报告）。
-        let data = pipe.fileHandleForReading.readDataToEndOfFile(deadline: doctorTimeout)
-        p.waitUntilExit()
-        if data.isEmpty { return nil }
-        return DoctorReport(json: data)
+    func runDoctor() -> SafeRun.Outcome {
+        // 145 轮 doctor 退出码合同：非零 = 需处置信号面，报告本身仍有效——
+        // 有 JSON 即信任，退出码只作状态图标诊断，不再吞报告。
+        return SafeRun.run(executableURL: URL(fileURLWithPath: cliPath),
+                           arguments: ["doctor", "--json"],
+                           timeout: doctorTimeout)
     }
+
+    /// 主线程应用一轮 doctor 结果：状态变量 + 重绘（所有共享状态只在主线程写）。
+    func apply(_ o: SafeRun.Outcome) {
+        lastStderrTail = o.stderrTail.trimmingCharacters(in: .whitespacesAndNewlines)
+        lastTimedOut = o.timedOut
+        // 146 轮 G-05：doctor stderr 不再 /dev/null——有输出即 NSLog 全量
+        // 尾巴供 Console 检索；失败时 UI 同步展示。
+        if !lastStderrTail.isEmpty {
+            NSLog("wxkeep-gui doctor stderr: \(lastStderrTail)")
+        }
+        if let r = DoctorReport(json: o.stdout) {
+            lastReport = r
+            phase = .ready
+            rebuildMenu(r)
+        } else {
+            lastReport = nil
+            phase = .failed
+            rebuildMenu(nil)
+        }
+    }
+
+    // MARK: 菜单绘制
 
     func rebuildMenu(_ report: DoctorReport?) {
         let menu = statusItem.menu!
         menu.removeAllItems()
 
         guard let r = report else {
-            menu.addItem(withTitle: "无法读取 wxkeep（doctor --json 失败）", action: nil, keyEquivalent: "")
-            menu.addItem(withTitle: "CLI 路径：\(cliPath)", action: nil, keyEquivalent: "")
-            menu.addItem(withTitle: "微信不在 /Applications？请用终端：wxkeep doctor --app <路径>", action: nil, keyEquivalent: "")
+            // 146 轮 P2（失败图标不复位）：失败态此前不设图标——上一轮的
+            // 旧图标（可能是 🛡）原样挂着误导；现在失败给 ❌，下一轮成功
+            // 走 ready 分支自然复位。
+            statusItem.button?.title = "❌"
+
+            if phase == .firstLoad {
+                // 146 轮 P2（首轮空菜单）：启动到首轮 doctor 返回之间不再空白。
+                menu.addItem(withTitle: "检查中…（wxkeep doctor --json）", action: nil, keyEquivalent: "").isEnabled = false
+                menu.addItem(.separator())
+                menu.addItem(withTitle: "刷新", action: #selector(refresh(_:)), keyEquivalent: "r").target = self
+                menu.addItem(quitItem())
+                return
+            }
+
+            // 失败态：普通失败 / 超时强杀分文案（146 轮 G-02 产物）。
+            menu.addItem(withTitle: lastTimedOut
+                ? "doctor 超时（\(Int(doctorTimeout))s）已强杀——CLI 可能挂死"
+                : "无法读取 wxkeep（doctor --json 失败）", action: nil, keyEquivalent: "").isEnabled = false
+            // 146 轮 G-05：stderr 尾巴上浮（压缩成单行防撑爆菜单，全量在 NSLog）。
+            if !lastStderrTail.isEmpty {
+                let oneLine = lastStderrTail
+                    .replacingOccurrences(of: "\n", with: " ⏎ ")
+                    .replacingOccurrences(of: "\t", with: " ")
+                let clipped = oneLine.count > 160 ? String(oneLine.prefix(160)) + "…" : oneLine
+                menu.addItem(withTitle: "CLI stderr：\(clipped)", action: nil, keyEquivalent: "").isEnabled = false
+            }
+            addCliIssueItems(to: menu)
+            menu.addItem(withTitle: "CLI 路径：\(cliPath)", action: nil, keyEquivalent: "").isEnabled = false
+            menu.addItem(withTitle: "微信不在 /Applications？请用终端：wxkeep doctor --app <路径>", action: nil, keyEquivalent: "").isEnabled = false
             menu.addItem(.separator())
             menu.addItem(withTitle: "重试", action: #selector(refresh(_:)), keyEquivalent: "r").target = self
             menu.addItem(quitItem())
             return
         }
+
+        // 146 轮 G-05：版本握手结果置顶（落后/未找到/异常必上首行）。
+        addCliIssueItems(to: menu)
 
         let state = overallText[r.overall] ?? r.overall
         let head = menu.addItem(withTitle: "构建 \(r.build) — \(state)\(r.running ? "（微信运行中）" : "")",
@@ -153,13 +359,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let mark = value == "patched" ? "●" : (value == "pristine" ? "○" : "◐")
             menu.addItem(withTitle: "    \(mark) \(target)：\(value)", action: nil, keyEquivalent: "").isEnabled = false
         }
-        for v in r.verdicts.prefix(3) {
+        // 146 轮（verdicts.prefix(3) 截断）：verdicts 全量展示——doctor 的
+        // verdict 行本就是按重要性排序的处置清单，截前三行会把 AMFI/权限
+        // 提示藏掉；菜单滚动成本低，信息被吞的成本高。
+        for v in r.verdicts {
             let item = menu.addItem(withTitle: "    · \(v)", action: nil, keyEquivalent: "")
             item.isEnabled = false
         }
         menu.addItem(.separator())
         if !r.nextCommand.isEmpty {
-            menu.addItem(withTitle: "📋 复厂建议命令：\(r.nextCommand)", action: nil, keyEquivalent: "").isEnabled = false
+            // 146 轮（错字）：「复厂」→「恢复」。
+            menu.addItem(withTitle: "📋 恢复建议命令：\(r.nextCommand)", action: nil, keyEquivalent: "").isEnabled = false
             let copy = menu.addItem(withTitle: "复制命令", action: #selector(copyNext(_:)), keyEquivalent: "c")
             copy.target = self
             if !r.running {
@@ -170,7 +380,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(withTitle: "刷新", action: #selector(refresh(_:)), keyEquivalent: "r").target = self
         menu.addItem(quitItem())
-        statusItem.button?.title = r.overall == "protected" ? "🛡" : (r.overall == "partial" ? "🧯" : "⚠️")
+        statusItem.button?.title = overallIcons[r.overall] ?? "⚠️"
+    }
+
+    /// 146 轮 G-05：CLI 版本握手 / 定位回退的提示行（ready 与 failed 两个
+    /// 分支共用，保证 CLI 有问题时无论 doctor 成败都可见）。
+    func addCliIssueItems(to menu: NSMenu) {
+        switch cliVersionCheck {
+        case .behind(let found):
+            menu.addItem(withTitle: "⚠️ CLI 版本不匹配：CLI \(found) < GUI 期望 \(expectedCLIVersion)——brew upgrade wxkeep",
+                         action: nil, keyEquivalent: "").isEnabled = false
+        case .notFound:
+            menu.addItem(withTitle: "⚠️ 未找到 wxkeep CLI——brew install wxkeep",
+                         action: nil, keyEquivalent: "").isEnabled = false
+        case .unreadable(let detail):
+            menu.addItem(withTitle: "⚠️ CLI 版本握手失败——brew upgrade wxkeep（\(detail)）",
+                         action: nil, keyEquivalent: "").isEnabled = false
+        case .ok, .unchecked:
+            break
+        }
+        if let note = cliEnvFallbackNote {
+            menu.addItem(withTitle: "⚠︎ \(note)", action: nil, keyEquivalent: "").isEnabled = false
+        }
+        if let note = cliMissingNote {
+            menu.addItem(withTitle: "⚠︎ \(note)", action: nil, keyEquivalent: "").isEnabled = false
+        }
     }
 
     func quitItem() -> NSMenuItem {
@@ -179,10 +413,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return q
     }
 
+    // MARK: 版本握手
+
+    /// 146 轮 P2 G-05：启动时与 CLI 握手一次——`wxkeep --version` 与
+    /// expectedCLIVersion 比对。落后 → .behind（brew upgrade 提示）；找不到
+    /// → .notFound；输出不像版本号/非零退出 → .unreadable（带细节）。
+    /// 同样走 SafeRun（CLI 挂死时 --version 也不会拖垮队列）。
+    func computeVersionCheck() -> CliVersionCheck {
+        if cliMissingNote != nil { return .notFound }
+        let o = SafeRun.run(executableURL: URL(fileURLWithPath: cliPath),
+                            arguments: ["--version"], timeout: 10)
+        if let err = o.launchError { return .unreadable(detail: err) }
+        let s = String(data: o.stdout, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // ArgumentParser 的 version 行是裸版本串（如 "0.2.17"）；正则校验
+        // 防把将来换了格式的输出误当版本比对。
+        guard o.exitCode == 0, !o.timedOut,
+              s.range(of: #"^\d+(\.\d+)+$"#, options: .regularExpression) != nil else {
+            let code = o.exitCode.map { "exit \($0)" } ?? (o.timedOut ? "超时" : "无退出码")
+            return .unreadable(detail: "\(code)，输出：\(s.prefix(60))")
+        }
+        return compareVersions(s, expectedCLIVersion) < 0 ? .behind(found: s) : .ok(found: s)
+    }
+
+    /// 点分数字版本比较：a<b → -1，相等 → 0，a>b → 1（段数不齐按 0 补）。
+    func compareVersions(_ a: String, _ b: String) -> Int {
+        let av = a.split(separator: ".").map { Int($0.prefix(while: { $0.isNumber })) ?? 0 }
+        let bv = b.split(separator: ".").map { Int($0.prefix(while: { $0.isNumber })) ?? 0 }
+        for i in 0..<max(av.count, bv.count) {
+            let x = i < av.count ? av[i] : 0
+            let y = i < bv.count ? bv[i] : 0
+            if x != y { return x < y ? -1 : 1 }
+        }
+        return 0
+    }
+
+    // MARK: 命令代备
+
     @objc func copyNext(_ sender: Any?) {
         guard let cmd = lastReport?.nextCommand else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(cmd, forType: .string)
+        // 146 轮（「在终端执行」把错误吞掉同族）：复制失败不再吞——
+        // setString false 时 NSLog + 弹窗，用户至少知道去手动复制。
+        if !NSPasteboard.general.setString(cmd, forType: .string) {
+            notifyFailure("复制失败", detail: "无法写入剪贴板，请手动复制：\n\(cmd)")
+        }
     }
 
     @objc func runInTerminal(_ sender: Any?) {
@@ -193,10 +468,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         let script = "tell application \"Terminal\"\nactivate\ndo script \"\(escaped)\"\nend tell"
-        if let appleScript = try? NSAppleScript(source: script) {
-            var err: NSDictionary?
-            appleScript.executeAndReturnError(&err)
+        // 146 轮（错误被吞）：原 try? 构造 + 忽略 executeAndReturnError 的
+        // err——AppleScript 权限被拒/构造失败时用户点了没反应，还以为命令
+        // 已执行。现构造失败与执行失败都 NSLog + 弹窗并附手动命令。
+        guard let appleScript = NSAppleScript(source: script) else {
+            notifyFailure("无法打开终端", detail: "AppleScript 构造失败，请手动在终端执行：\n\(cmd)")
+            return
         }
+        var err: NSDictionary?
+        appleScript.executeAndReturnError(&err)
+        if let err {
+            notifyFailure("在终端执行失败", detail: "\(err)\n请手动在终端执行：\n\(cmd)")
+        }
+    }
+
+    func notifyFailure(_ title: String, detail: String) {
+        NSLog("wxkeep-gui \(title): \(detail)")
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.alertStyle = .warning
+        alert.runModal()
     }
 
     // 菜单展开前先渲染上次报告并异步刷新（145 轮 P2：不再阻塞 UI 线程）

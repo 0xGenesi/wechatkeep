@@ -32,21 +32,8 @@ def read_x64_slice(path):
 def text_range(d):
     return machutil.text_range(d)
 
-def find_entry(d, t_off, site_off):
-    o = site_off
-    while o > t_off:
-        o -= 1
-        if d[o] in (0xC3, 0xE9, 0xEB):
-            e = o + 1
-            while e < len(d):
-                if d[e] in (0xCC, 0x90):
-                    e += 1
-                elif d[e] == 0x66 and d[e + 1] == 0x90:
-                    e += 2
-                else:
-                    break
-            return e
-    return None
+# 146 轮 T-16：find_entry 死代码删除——entry_boundaries（多边界 + 前缀 padding
+# 吸收）为其在役超集，本函数自引入即无调用点。
 
 def entry_boundaries(d, t_off, site_off, n=8):
     """函数入口边界（ret/jmp + CC/90 padding 之后），取前 n 个。
@@ -115,7 +102,10 @@ def main():
                 # 9 调用者重构后唯一邻域含 newmsgid 存储的守卫是短跳形）。
                 # xor al,al 清零 ⇒ ZF=1 ⇒ je(74) 恒跳，与 rel32 形同语义。
                 je_va = t_addr + (idx + 7 - t_off)          # 74 本体（call_end+2）
-                guards.append((je_va, d[idx + 11], 'rel8'))
+                # 146 轮 T-16：rel8 位移此前读 d[idx+11]——je rel8 全长 2 字节
+                #（74 在 idx+7、disp8 在 idx+8），idx+11 已越进下一条指令 = 错位
+                # 读（145 轮引入时从 rel32 的 idx+9 排布误推）。
+                guards.append((je_va, d[idx + 8], 'rel8'))
         pos = idx + 1
     print(f'守卫形态站点(je): {[(hex(g[0]), g[2]) for g in guards]}')
 
@@ -124,8 +114,12 @@ def main():
     #    入口边界启发式失配，固定窗口同样覆盖"守卫在函数头、存储在体内"。
     picked = None
     for je_va, disp, form in guards:
-        lo = je_va - 0x800 - t_addr + t_off
-        hi = je_va + 0x4000 - t_addr + t_off
+        # 146 轮 T-16：邻域窗负索引修复——je_va 靠近 __text 头时
+        # lo = je_va - 0x800 - t_addr + t_off 可为负，bytes 负索引切片
+        # 会从**文件尾**回绕取窗（错位到无关数据，甄别假阴性/假阳性）。
+        # 钳到 [0, len(d)]。
+        lo = max(je_va - 0x800 - t_addr + t_off, 0)
+        hi = min(je_va + 0x4000 - t_addr + t_off, len(d))
         if b'\x48\x89\x83\xc8\x01\x00\x00' in d[lo:hi]:
             picked = (je_va, disp, form)
             print(f'解析守卫: je@{je_va:#x}（邻域含 newmsgid 存储）✓ 形态={form}')
@@ -151,6 +145,13 @@ def main():
         build = subprocess.run(['defaults', 'read', os.path.join(app, 'Contents/Info.plist'),
                                 'CFBundleVersion'], capture_output=True, text=True).stdout.strip() \
             if app.endswith('.app') else '?'
+        # 146 轮 T-22：拒绝写不可解析构建号——dylib 直传路径 build='?'，此前
+        # 会静默往 config.json 塞 version="?" 条目（SSOT 数据病，patch 端
+        # 永不命中）。
+        if not build.isdigit():
+            raise SystemExit(
+                f'拒绝 --append：构建号不可解析（{build!r}）——需 .app bundle'
+                f'（Info.plist CFBundleVersion）且为纯数字（146 轮 T-22）')
         bak = cfg_path + '.bak.' + time.strftime('%Y%m%d%H%M%S')
         shutil.copy(cfg_path, bak)
         cfg = json.load(open(cfg_path), object_pairs_hook=collections.OrderedDict)
@@ -172,8 +173,11 @@ def main():
             ('arch', 'x86_64'), ('addr', format(test_va, 'x')),
             ('expected', [expected]), ('asm', asm),
             ('source', 'wxkeep:parse-guard test→xor 翻转（解析级 silent 冗余位，expected 通配，见 docs/related-tools-analysis.md）')]))
-        json.dump(cfg, open(cfg_path, 'w'), indent=2, ensure_ascii=False)
-        print(f'已写入 {cfg_path}（备份 {bak}）；重打 silent 即生效')
+        # 146 轮 T-07：SSOT 直写改 tmp + os.replace 原子写（merge_staging.py
+        # 145 轮先例）——进程被杀不再留半截 config.json。
+        machutil.atomic_write(cfg_path,
+                              json.dumps(cfg, indent=2, ensure_ascii=False))
+        print(f'已写入 {cfg_path}（备份 {bak}；原子写）；重打 silent 即生效')
 
 if __name__ == '__main__':
     main()

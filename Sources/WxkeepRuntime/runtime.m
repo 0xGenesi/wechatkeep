@@ -212,6 +212,13 @@ static const char *tip_active_snapshot(size_t *len) {
     *len = g_tip_store_len[w];
     return g_tip_store[w];
 }
+/// 146 轮 M2-04：配置删除回落用——双缓冲自清（回到「无自定义文案」缺省态）。
+static void tip_store_clear(void) {
+    memset(g_tip_store, 0, sizeof(g_tip_store));
+    g_tip_store_len[0] = 0;
+    g_tip_store_len[1] = 0;
+}
+
 static void tip_store_write(const char *src, size_t len) {
     if (len > sizeof(g_tip_store[0]) - 1) len = sizeof(g_tip_store[0]) - 1;
     int nxt = 1 - g_tip_which;
@@ -257,7 +264,7 @@ static int g_hook_installed;
 // WxkeepCLI.swift 的版本常量同步（RuntimeHookTests 契约锁双侧一致，
 // 改版本必须同轮改两处+过锁）。
 __attribute__((used)) const char *const wxkeep_dylib_version_tag =
-    "WXKEEP_DYLIB_VERSION=0.2.19";
+    "WXKEEP_DYLIB_VERSION=0.2.20";
 
 // ---------------------------------------------------------------------------
 // V3-M2 克隆原型缝（R1 骨架起建，R4/R5 增写点捕获与配对，2026-11-01，
@@ -837,6 +844,19 @@ static const hook_target_t *match_target(const struct mach_header_64 *hdr,
     return NULL;
 }
 
+// 146 轮 P1-4：策略布尔键类型门。配置文件是用户可写输入，键被写成数组/
+// 字典/数据时 [id boolValue] 是 unrecognized selector → NSException，而
+// 调用链（load_config / maybe_reload_config）无 @try → 微信启动即崩 /
+// 会话中崩。非 NSNumber/NSString 型一律按「缺键」语义取缺省（fail-safe）；
+// NSString 容忍手写 "YES"/"1"（NSString.boolValue 语义，与旧行为一致）。
+static BOOL cfg_bool(NSDictionary *cfg, NSString *key, BOOL dflt) {
+    id v = cfg[key];
+    if (v == nil) return dflt;
+    if ([v isKindOfClass:[NSNumber class]]) return [v boolValue];
+    if ([v isKindOfClass:[NSString class]]) return [v boolValue];
+    return dflt;
+}
+
 // 策略键应用（77 续㉘ 从 apply_config_dict 拆出）：tip 双缓冲写入 + 四个
 // 开关。可被热重载安全调用（见 maybe_reload_config）——不触碰 hooks 表。
 static void apply_policy_dict(NSDictionary *cfg) {
@@ -860,22 +880,18 @@ static void apply_policy_dict(NSDictionary *cfg) {
     }
     // 自发撤回（“你撤回了一条消息”）默认不改写——自己的撤回保持诚实反馈；
     // 置 true 才连自发提示一起换文案。
-    g_rewrite_self = [cfg[@"rewrite_self"] boolValue];
+    g_rewrite_self = cfg_bool(cfg, @"rewrite_self", NO);
     // keep_message 缺省即开（runtime hook 的核心价值）；显式 false 关闭
-    id km = cfg[@"keep_message"];
-    g_keep_message = (km == nil) ? 1 : [km boolValue];
+    g_keep_message = cfg_bool(cfg, @"keep_message", YES);
     // zero_msgid：T4 实验键（默认关，77 续㉑ 后仅为诊断面）
-    id zm = cfg[@"zero_msgid"];
-    g_zero_msgid = (zm == nil) ? 0 : [zm boolValue];
+    g_zero_msgid = cfg_bool(cfg, @"zero_msgid", NO);
     // allow_runtime_prologue：壳改写入口后的自适应开关（默认关，见全局注释）
-    id ar = cfg[@"allow_runtime_prologue"];
-    g_allow_runtime_prologue = (ar == nil) ? 0 : [ar boolValue];
+    g_allow_runtime_prologue = cfg_bool(cfg, @"allow_runtime_prologue", NO);
     // clone_message：V3-M2 克隆原型缝（默认关；M2-R5=XML 捕获+写点捕获+
     // msgid↔content 配对+证据，插入调用在认证值+容器合同落地前恒惰性——clmiss= 是
     // 「机制在跑且惰性」
     // 的证据位，非故障）
-    id cm = cfg[@"clone_message"];
-    g_clone_message = (cm == nil) ? 0 : [cm boolValue];
+    g_clone_message = cfg_bool(cfg, @"clone_message", NO);
 }
 
 static void apply_config_dict(NSDictionary *cfg) {
@@ -956,9 +972,28 @@ static void maybe_reload_config(void) {
         double st = config_stamps_both();
         if (st == 0 && g_cfg_stamp == 0) return;
         if (st == g_cfg_stamp) return;
+        // 146 轮 M2-04：配置**删除**（双候选全无 + 此前有已应用戳）→ 热重载
+        // 同步回落缺省（开关/tip/外部 hooks 表），与「删除→重启回落」语义
+        // 一致。此前只更新戳不应用——策略键停在删除前的值，「删除回落」
+        // 只对重启成立。
+        if (st == 0) {
+            apply_policy_dict(@{});        // 布尔键回落缺省（keep_message 仍默认开）
+            tip_store_clear();             // tip 回落「无自定义文案」
+            g_ext_hook_count = 0;          // 外部表回落内置表（match_target 兜底）
+            g_cfg_stamp = 0;
+            g_cfg_hash = 0;
+            bootlog_line("cfg: 配置文件已删除——热重载回落缺省（开关/tip/hooks 外部表）");
+            return;
+        }
         NSDictionary *cfg = read_runtime_config();   // 正式选径（group 优先/legacy 回落）
         g_cfg_stamp = st;                             // 先立戳：坏文件不再每 tick 重读
-        if ([cfg isKindOfClass:[NSDictionary class]]) apply_policy_dict(cfg);
+        if ([cfg isKindOfClass:[NSDictionary class]]) {
+            apply_policy_dict(cfg);
+        } else {
+            // 在场但解析失败（手编坏 plist）：保持上一态 + bootlog 留痕
+            //（不回落——与删除态区分，避免手编中途反复横跳）。
+            bootlog_line("cfg: 配置文件在场但不可解析——保持上一生效策略；修复或删除文件后热重载");
+        }
         g_cfg_hash = config_content_hash();
     }
 }
@@ -3820,6 +3855,10 @@ static void arm_cm_site(const hook_target_t *t, uintptr_t base) {
     int rc = try_slot_fill(ctarget, (void *)&revoke_cm_hook);
     if (rc != 0) {
         __atomic_fetch_or(&g_hook_status, kStCloneFail, __ATOMIC_RELAXED);
+        // 146 轮 M1-c：失败臂回滚对齐 arm_clone_site（110 轮先例）——wrapper
+        // 槽先置 NULL 再 munmap。只 munmap 不清槽 = 悬垂 wrapper 指针（UAF
+        // 面），与「对照臂 3759-3760 有回滚」的双标同型漏网。
+        __atomic_store_n(&g_cm_real_wrapper, NULL, __ATOMIC_RELEASE);
         munmap(ctr.mem, 4096);   // 124 轮体检 P3：蹦床页归还（arm_clone_site 同款）
         bootlog_line("cm-arm: slot-fill 失败——cm 入口未补丁为安全态，"
                      "补丁态在场则撤回处理将崩溃；收口：remove/重装");
@@ -3873,6 +3912,9 @@ static void arm_lu_site(const hook_target_t *t, uintptr_t base) {
         // `runtime status` 对「lu 补丁在场+SLOT 双门拒填」矛盾态静默，
         // 只剩翻 boot log 一条路。
         __atomic_fetch_or(&g_hook_status, kStCloneFail, __ATOMIC_RELAXED);
+        // 146 轮 M1-c 同门：wrapper 槽置 NULL 再 munmap（悬垂指针回滚，
+        // arm_clone_site 110 轮先例）。
+        __atomic_store_n(&g_lu_real_wrapper, NULL, __ATOMIC_RELEASE);
         munmap(ctr.mem, 4096);   // 124 轮体检 P3：蹦床页归还（同 cm/clone）
         bootlog_line("lu-arm: slot-fill 失败（入口未补丁=安全态；补丁态在场则"
                      "消息查找将崩溃——收口 remove/重装）");
@@ -3931,10 +3973,14 @@ static int install_hook(const hook_target_t *t, uintptr_t base) {
         // 自适应路径（allow_runtime_prologue，默认关）：270100 的 10-03 自更新
         // 后壳改写 parse 入口运行时字节——磁盘仍是 expected（我们的 RE/补丁
         // 位点不受影响，v1 字节补丁实证有效）。接受运行时原像的前提 = 它
-        // 本身过可换址编码门（arm64 见下 / x64 转移编码拒绝），蹦床保存的
-        // 就是壳填充后的真实原像，语义保全。构造身份仍由行 UUID 锁死。
-        if (!(g_allow_runtime_prologue && (!t->is_arm64 ||
-                arm64_prologue_relocatable(prologue, len)))) {
+        // 本身过可换址编码门（arm64 / x64 各自的门；x64 转移编码拒绝），
+        // 蹦床保存的就是壳填充后的真实原像，语义保全。构造身份仍由行 UUID
+        // 锁死。146 轮 M1-b：原条件 `!t->is_arm64 || arm64_…` 对 x64 短路
+        // **跳过**自身门——注释声称「x64 转移编码拒绝」实际是「x64 一律放
+        // 行」，PC 相对转移进蹦床即语义破坏。改为按架构走各自门。
+        if (!(g_allow_runtime_prologue &&
+              (t->is_arm64 ? arm64_prologue_relocatable(prologue, len)
+                           : x64_prologue_relocatable(prologue, len)))) {
             os_log(OS_LOG_DEFAULT, "[wxkeep-runtime] prologue mismatch — hook skipped");
             __atomic_fetch_or(&g_hook_status, kStPrologueMismatch, __ATOMIC_RELAXED);
             return -1;
@@ -4555,10 +4601,16 @@ __attribute__((constructor)) static void wxkeep_runtime_init(void) {
         NSString *cfgPath = nil;
         NSDictionary *cfgDiag = read_runtime_config_at(&cfgPath);
         NSString *tipDiag = [cfgDiag objectForKey:@"tip_text"];
+        // 146 轮 P1-4 同门：hooks 键类型不受信（用户可写配置），直接强转
+        // NSArray 在异常形态下 unrecognized selector → 诊断路径崩进程。
+        id hooksDiag = cfgDiag[@"hooks"];
+        NSString *rowsDiag =
+            [hooksDiag isKindOfClass:[NSArray class]]
+                ? @([(NSArray *)hooksDiag count]) : @"<bad-type>";
         bootlog_line_ns([NSString stringWithFormat:@"cfgdiag path=%@ tip=%@ rows=%@",
             cfgPath ?: @"<nil>",
             [tipDiag isKindOfClass:[NSString class]] && tipDiag.length > 0 ? @"set" : @"<empty>",
-            cfgDiag[@"hooks"] ? @([(NSArray *)cfgDiag[@"hooks"] count]) : @"0"]);
+            rowsDiag]);
         bootlog_line_ns([NSString stringWithFormat:
             @"done config=%@ installed=%d status=%d scanmiss=%d cb=%d last_uuid=%s armed=%d",
             cfgDiag ? @"yes" : @"no", g_hook_installed, g_hook_status,

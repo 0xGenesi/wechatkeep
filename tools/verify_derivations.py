@@ -33,9 +33,27 @@ import machutil  # noqa: E402
 
 X64 = machutil.CPU_X86_64
 
+# 146 轮 T-08：locate_update_x64 依赖 capstone——裸 python3（系统解释器）
+# 无 capstone 时子进程 ImportError 死、update 域被误判成空集。与
+# derive_build_from_cdn.py 同款：var/venv 解释器优先（145 轮 P3 先例）。
+PY = (os.path.join(ROOT, "var/venv/bin/python3")
+      if os.path.exists(os.path.join(ROOT, "var/venv/bin/python3"))
+      else sys.executable)
+
 
 def sh(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
+
+
+def ensure_capstone(context):
+    """capstone 预探针（146 轮 T-08）：缺失时给带上下文的干净报错（而非子
+    进程裸 ImportError traceback / 空集假绿），由调用方决定降级形态。"""
+    r = sh([PY, "-c", "import capstone"])
+    if r.returncode != 0:
+        print(f"✗ capstone 不可用（解释器 {PY}）——{context} 无法运行；"
+              "pip install capstone 或改用 var/venv/bin/python", file=sys.stderr)
+        return False
+    return True
 
 
 def load_catalog(path):
@@ -113,7 +131,9 @@ def locate_sites(wxkeep, app):
 
 
 def guard_site(dylib_fat):
-    r = sh(['python3', os.path.join(HERE, 'locate_x64_parse_guard.py'), dylib_fat])
+    # 146 轮 T-08：子工具统一走 venv 优先解释器（parse guard 本身不依赖
+    # capstone，但口径统一防「混用两个解释器跑出不一致结果」）。
+    r = sh([PY, os.path.join(HERE, 'locate_x64_parse_guard.py'), dylib_fat])
     m = re.search(r'条目: addr=([0-9a-f]+)', r.stdout)
     return int(m.group(1), 16) if m else None
 
@@ -145,13 +165,17 @@ def keeptip_site(dylib_fat, parse_entry):
 
 
 def update_imps(dylib_thin):
-    r = sh(['python3', os.path.join(HERE, 'locate_update_x64.py'), dylib_thin])
+    # 146 轮 T-08：capstone 预探针先行——venv 缺席回落系统解释器时不再裸调
+    # （子进程 ImportError 死 → 空集 → 与 T-09 的恒真门叠加成 vacuous PASS）。
+    if not ensure_capstone("locate_update_x64"):
+        return {}
+    r = sh([PY, os.path.join(HERE, 'locate_update_x64.py'), dylib_thin])
     imps = re.findall(r'ret  (\S+)\s+imp 0x([0-9A-Fa-f]+)', r.stdout)
     return {name: int(imp, 16) for name, imp in imps}
 
 
 def derive_wrapper(dylib_thin, guard_hex, build):
-    r = sh(['python3', os.path.join(HERE, 'derive_runtime_hooks.py'),
+    r = sh([PY, os.path.join(HERE, 'derive_runtime_hooks.py'),
             dylib_thin, guard_hex, build])
     m = re.search(r'"hook_off": "(0x[0-9a-f]+)"', r.stdout)
     return int(m.group(1), 16) if m else None
@@ -164,6 +188,11 @@ def main():
     ap.add_argument('--skip-locate', action='store_true', help='跳过配方引擎（最慢步）')
     args = ap.parse_args()
     build = args.build
+    # 146 轮 T-23：--build 无数字校验——build 拼进 var/wxarm 路径与
+    # fake bundle 的 Info.plist（XML 注入/路径逃逸面）。正则门 ^[0-9]+$。
+    if not re.fullmatch(r"[0-9]+", build):
+        raise SystemExit(f"--build 须为纯数字构建号（得到 {build!r}）——"
+                         "防 Info.plist 注入/路径逃逸（146 轮 T-23）")
 
     local_cfg = os.path.expanduser(
         '~/Library/Application Support/wxkeep/config.local.json')
@@ -245,11 +274,17 @@ def main():
     imps = update_imps(x64thin)
     upd = cat_addrs('update', 'x86_64')
     # 子集语义：工具只产出 ret 方法（访问器对等非纯 stub 形态的条目为
-    # 手工补充），derived ⊆ catalog 即通过
+    # 手工补充），derived ⊆ catalog 即通过。
+    # 146 轮 T-09：补 bool(imps)——all() 对空派生集恒真，此前 derived 为空
+    # （capstone 缺/子工具死）时仍判 PASS = vacuous 绿。空派生集显式 FAIL。
+    derived_empty = not imps
     check('update imps x86_64 (derived subset)',
           '/'.join(format(v, 'x') for v in sorted(upd)),
           '/'.join(format(v, 'x') for v in sorted(imps.values())),
-          all(v in upd for v in imps.values()) and len(upd) > 0)
+          bool(imps) and all(v in upd for v in imps.values()) and len(upd) > 0)
+    if derived_empty:
+        print("  ⚠ update 派生集为空——146 轮 T-09：vacuous 子集语义不再判 PASS"
+              "（capstone 缺失或子工具未产出）", file=sys.stderr)
 
     # 5. hooks rows（parse 直挂）：x64 行 = guard 独立推导的 parse 入口；
     #    arm64 行 = catalog arm64 revoke 位点 → FUNCTION_STARTS parse 入口

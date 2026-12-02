@@ -601,13 +601,17 @@ enum RuntimeConfig {
         [url(), wechatContainerConfigURL(), legacyURL()]
     }
 
-    /// 进程有效配置字典（叠加视图：legacy < Group < 容器 AS 逐键覆盖；
-    /// 全缺失返回 nil）。首个存在者选法在 ad-hoc 装机会选中陈旧 Group
-    /// （98 轮实测：显示 keep=off 而进程真跑容器的 keep=on——误报防护
-    /// 状态）；叠加方向与 mergedWriteBase 同原则：容器=在役真值。
+    /// 进程有效配置字典（146 轮 R-2：选径对齐 dylib read_runtime_config_at
+    /// 的「首个可解析者胜出」——此前的叠加视图把 legacy 位也 merge 进来，
+    /// 而 dylib 在沙盒微信进程内**从不读** legacy（NSSearchPath 落容器），
+    /// status/tip 据此可展示进程不生效的值）。候选序 group → 容器 AS；
+    /// legacy 仅保留迁移源语义（mergedWriteBaseSeeded）。全缺失/不可解析
+    /// 返回 nil（与 dylib 同判）。
     static func effectiveConfigDict() -> [String: Any]? {
-        let merged = mergedWriteBase(from: [legacyURL(), url(), wechatContainerConfigURL()])
-        return merged.isEmpty ? nil : merged
+        for u in [url(), wechatContainerConfigURL()] {
+            if let d = readDict(at: u) { return d }
+        }
+        return nil
     }
 
     /// 旧位置（NSSearchPath 语义；dylib 在沙盒内读不到它，仅作迁移源）。

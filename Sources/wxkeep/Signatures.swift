@@ -66,6 +66,8 @@ struct Signatures: Codable {
         /// 145 轮 P2：userData 安装位清单缺失（update-data 四件套必同装，
         /// 合法 legacy 态不存在）。
         case manifestMissing(String)
+        /// 146 轮 P0：隐式候选非正当位置且无清单（RELEASE 恒拒）。
+        case untrustedImplicit(String)
 
         var description: String {
             switch self {
@@ -81,6 +83,9 @@ struct Signatures: Codable {
             case .malformed(let d): return "signatures.json malformed: \(d)"
             case .refusedSudoCwd(let path): return "sudo 下拒绝隐式使用工作目录的 signatures.json（信任域原因）：\(path)。"
                 + "加 `--signatures <path>` 显式指定后重试；从 ~ 等非数据目录 cwd 跑则不会命中本门。"
+            case .untrustedImplicit(let path): return "隐式发现的 signatures.json 缺少签名清单，且不在正当位置（userData 安装位 / 可执行文件随包目录）：\(path)。"
+                + "工作目录里的未签名配方可驱动定点写——拒绝装载。运行 `wxkeep update-data` 安装签名数据包，"
+                + "或加 `--signatures <path>` 显式指定后重试。"
             }
         }
     }
@@ -105,9 +110,9 @@ struct Signatures: Codable {
         return candidates
     }
 
-    static func load(explicit: String?, cwd: String = FileManager.default.currentDirectoryPath) throws -> Signatures {
-        let exePath = URL(fileURLWithPath: CommandLine.arguments[0],
-                          relativeTo: nil).resolvingSymlinksInPath().path
+    static func load(explicit: String?, cwd: String = FileManager.default.currentDirectoryPath,
+                     euid: UInt32 = geteuid(), exeChain: [URL]? = nil) throws -> Signatures {
+        let exePath = ExecutablePath.current()
         let explicitPath = explicit.map { ($0 as NSString).expandingTildeInPath }
         // 显式路径必须真实存在（108 轮修，与 Config.load 同规）：拼错的
         // --signatures 静默回落候选链 = verify/locate 拿旧份/别份 spec 静默
@@ -121,30 +126,35 @@ struct Signatures: Codable {
         guard let path = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
             throw LoadError.notFound(searched: candidates)
         }
-        // 供应链门（sudo 面，与 Config.load 同规）：root 语境下隐式命中
-        // **字面 cwd 候选** 的 signatures = expected 基准可被工作目录内容
-        // 供给。144 续修正：前缀匹配会把 userData 安装位（cwd=~/）误杀——
-        // 与 Config 门同日同款收窄，判定复用单一纯函数防两处漂移。
-        if explicit == nil, geteuid() == 0,
-           Config.sudoCwdRefusal(configPath: path, cwd: cwd, fileName: "signatures.json") {
+        // 位置分类（与 Config.load 同规，146 P0 信任规则基准）。
+        let source = Config.implicitSource(
+            of: path, cwd: cwd, exeChain: exeChain ?? Config.exeSideChain(exePath: exePath),
+            canonicalPath: Config.userDataURL.appendingPathComponent("signatures.json").path)
+        // 供应链门（sudo 面，与 Config.load 同规）：root 语境下隐式候选只
+        // 允许正当位置（userData 规范位 / exe 侧链）；cwd 与 cwd 祖先等可写
+        // 目录一概拒载（146 P0 A-1 同门）。144 续的字面 cwd 判定由分类吸收。
+        if explicit == nil, euid == 0, source == .other {
             throw LoadError.refusedSudoCwd(path)
         }
         // 供应链门（与 Config.load 同语义）：隐式发现的 signatures 做发布
         // 清单校验（manifest 同时守护 config+signatures）；显式 --signatures
-        // 是用户自己的选择，不做门。清单缺失 = 旧分发（brew Cellar 随包无
-        // manifest），提示不阻塞。141 轮 P1-2：verifyCollecting 免竞窗——
+        // 是用户自己的选择，不做门。141 轮 P1-2：verifyCollecting 免竞窗——
         // 哈希与解码用同一份内存字节（验盘上 A、再读换身 B 的毫秒窗关死）。
         var verifiedBytes: Data?
         if explicit == nil {
             switch Manifest.verifyCollecting(directory: URL(fileURLWithPath: path).deletingLastPathComponent()) {
             case .legacy:
-                // 145 轮 P2：userData 安装位不存在合法 legacy 态（update-data
-                // 四件套必同装）——清单缺失即「验前删签」，拒载给处方；与
-                // Config.load 同轮同款门（同型门同轮扫）。
-                if path.hasPrefix(Config.userDataURL.path) {
+                // 146 轮 P0：合法的无清单 legacy 态只剩 DEBUG dev-copy——
+                // userData 硬拒（145 已立）+ 其余位置 RELEASE 拒载（cwd/
+                // cwd 祖先可写目录），brew 随包四件套自带 manifest 不受影响。
+                // 124 轮同型漏网（D-7）：提示走 stderr 不走 stdout。
+                if source == .canonicalUserData {
                     throw LoadError.manifestMissing(path)
                 }
-                print("note: no signed manifest next to \(path) — pre-v0.1.3 data or dev copy")
+                guard Config.allowImplicitLegacyWithoutManifest else {
+                    throw LoadError.untrustedImplicit(path)
+                }
+                Config.noteToStderr("note: no signed manifest next to \(path) — pre-v0.1.3 data or dev copy (DEBUG)")
             case .invalid(let reason):
                 throw LoadError.malformed("manifest check FAILED for \(path): \(reason). "
                     + "Refusing to load data that does not match its signed manifest.")

@@ -364,22 +364,10 @@ revoke.py，Weixin.dll 4.0.6+，仅两条通配规则、无注入）：
 - merge_catalogs.py 的 SOURCES_PRI 全局字典在 main 定义之后初始化（依赖模块级执行顺序，重构时易踩）。
 - ci.yml 的 `wxkeep versions || true` 依赖无 WeChat 环境下的报错路径（有意的冒烟）。
 
-## 第三轮审查（同日，数据层 + workflow + 工具链）
+## 第三轮审查（同日，数据层 + workflow + 工具链）（重复合并注）
 
-数据审计（程序化全量 422 条 entry）：重复键 / 坏 hex / 空 addr / 重复 version 均无；
-两个初判「问题」经核实均为审计脚本自身误判（keeptip 恢复型条目 asm==expected[0]
-是设计语义；signatures/config 比较是 list vs string 类型差，值一致）——数据层 0 问题。
-
-已修复：
-- [W1] watch-wechat.yml 在 if: 表达式里用 > 比较构建号——GitHub 表达式的 >
-  是字符串字典序比较，构建号位数变化（如 5 位 vs 6 位）时会误报/漏报新版本。
-  改为 shell 内 -gt 数值比较输出 need_report 布尔。
-
-观察未修：
-- merge_catalogs.py 的 SOURCES_PRI 全局字典在 main 定义之后初始化（依赖模块级
-  执行顺序，重构时易踩）。
-- ci.yml 的 versions || true 依赖无 WeChat 环境下的报错路径（有意的冒烟）。
-
+本节曾与上一节标题重复、内容为同次审查的同义改写——146 轮文档体检
+去重：正文并入上方首节，此处只留 tombstone 防外链锚点失效。
 ## 隔离区回填：数据源鉴定结论（2026-09-16 迭代会话）
 
 zsbai 归档的 dmg 资产为 XZ 重压缩格式且**文件尾无 XZ footer magic（YZ）**——上传侧

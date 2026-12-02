@@ -10,6 +10,9 @@ merge_catalogs.py — 合并上游补丁库为 wxkeep 的 config.json（带溯�
                         → 合并时标 source，引擎按隔离规则拒绝写入（除非显式放行）
 
 用法: python3 tools/merge_catalogs.py [--output config.json]
+
+146 轮 T-02 勘误：上述三个源均已退场（工具仅存档用）——缺源即硬失败退出
+非零，输出走 tmp+os.replace 原子写且空数组拒覆盖在场文件（防误跑清空 SSOT）。
 """
 import argparse
 import json
@@ -46,15 +49,28 @@ def main():
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json"))
     args = parser.parse_args()
 
+    # 146 轮 T-02：三个上游源均已退场（/tmp 快递与 ~/wechattweak-intel 皆不
+    # 在），此前缺源仅 stderr 继续——对空源集合跑完全流程后把 config.json
+    # 覆盖成 `[]`（SSOT 清空，manifest 门连坐拒载）。改缺源即硬失败退出
+    # 非零：本工具不再对残缺源集合并。
+    missing = [(name, path) for name, path, _pri in SOURCES
+               if not os.path.exists(path)]
+    if missing:
+        for name, path in missing:
+            print(f"✗ 源缺失: {name}: {path}", file=sys.stderr)
+        sys.exit(f"缺源 {len(missing)}/{len(SOURCES)}——硬失败（146 轮 T-02："
+                 "缺源继续会把 config.json 覆盖成残缺合集乃至空数组）")
+
     merged = {}          # key -> entry dict
     provenance = {}      # key -> (winner_source, losers:[(source, reason)])
     versions = {}        # version -> {"targets": {identifier: target}}
 
     for name, path, priority in SOURCES:
-        if not os.path.exists(path):
-            print(f"!! 跳过 {name}: {path} 不存在", file=sys.stderr)
-            continue
-        catalog = json.load(open(path))
+        # 源在场但不可读/非法 JSON 同属「残缺源集」——硬失败（T-02 同轮）。
+        try:
+            catalog = json.load(open(path))
+        except (OSError, ValueError) as e:
+            sys.exit(f"✗ 源不可读/非法 JSON: {name}: {path}（{e}）——硬失败（146 轮 T-02）")
         n_taken, n_lost = 0, 0
         for v in catalog:
             version = str(v["version"])
@@ -112,9 +128,18 @@ def main():
         out.append({"version": version, "targets": sorted(targets, key=lambda t: t["identifier"]),
                     **({"note": note} if note else {})})
 
-    with open(args.output, "w") as f:
+    # 146 轮 T-02：空数组 + 输出文件已在场 = 上游全灭/解析全空的形态——
+    # 拒绝覆盖（误跑不得清空 SSOT；真要重建请手动删 config.json 后再跑）。
+    if not out and os.path.exists(args.output):
+        sys.exit(f"✗ 合并结果为空数组且 {args.output} 已在场——拒绝覆盖"
+                 "（146 轮 T-02：防误跑把 SSOT 清成 []）")
+    # 146 轮 T-02：直写改 tmp + os.replace 原子写（merge_staging.py 145 轮
+    # 先例）——进程被杀/磁盘满不再留半截 config.json。
+    tmp = args.output + ".tmp.mergecat"
+    with open(tmp, "w") as f:
         json.dump(out, f, indent=2, ensure_ascii=False)
         f.write("\n")
+    os.replace(tmp, args.output)
 
     total = sum(len(t["entries"]) for v in out for t in v["targets"])
     quarantined = sum(1 for v in out for t in v["targets"] for e in t["entries"] if not e.get("expected"))

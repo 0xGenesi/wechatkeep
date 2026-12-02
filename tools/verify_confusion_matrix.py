@@ -251,8 +251,9 @@ def main():
     env = dict(os.environ, WXKEEP_CONFUSION_PLAN=plan_path)
     tm = ("/Library/Developer/CommandLineTools/usr/lib/swift/host/"
           "plugins/testing/libTestingMacros.dylib")
-    scratch = "/tmp/l12-confusion-scratch"
-    shutil.rmtree(scratch, ignore_errors=True)
+    # 146 轮 T-24：可预测 scratch 名 → mkdtemp（全新路径，防楔死语义不变）。
+    import tempfile
+    scratch = tempfile.mkdtemp(prefix="l12-confusion-scratch-")
     out = ""
     for attempt in range(4):
         r = subprocess.run(

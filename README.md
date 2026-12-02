@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey.svg)](#从源码构建)
 
-macOS 微信 3.x/4.x 防撤回工具链，**Apple Silicon + Intel 双架构**，覆盖 129 个构建（4.x 全线 + 3.x 主程序时代 16 构建）。
+macOS 微信 3.x/4.x 防撤回工具链，**Apple Silicon + Intel 双架构**，覆盖 131 个构建（4.2.1 线起 + 4.x 全线 + 3.x 主程序时代 16 构建）。
 
 > 撤回的消息留在聊天里 · 字节级安全补丁 · 每一步写盘都可逆、可审计、可验证
 
@@ -32,10 +32,11 @@ wxkeep update-data --file <目录>   # 本地数据包安装（慢网出路：�
                                    # 拿到四件套目录后本地装；同一 Ed25519 硬门）
 ```
 
-生效最少三步：`brew install` → `sudo wxkeep patch`（update-data 随包已带
-数据时可直接 patch；`wxkeep doctor` 会对数据过旧给出提示）。
+生效最少三步：`brew install wxkeep` → `sudo wxkeep patch` → `wxkeep doctor`
+确认（update-data 随包已带数据时第②步即可打；`wxkeep doctor` 会对数据过旧
+给出提示）。
 
-> **版本滞后注记**：brew tap 发版滞后于 master（版本门为 0.2.19 引入）。
+> **版本滞后注记**：brew tap 发版滞后于 master（装面 dylib 版本门 + 清单 min_cli 双重把关）。
 > 若机器上同时存在源码构建件，装面一律用同一路径的 CLI——旧 CLI 装新
 > dylib 会被版本门拒（详见 [docs/SMOKE-RUNBOOK.md](docs/SMOKE-RUNBOOK.md) 前置红线）。
 
@@ -52,7 +53,7 @@ swift build -c release             # 产出 .build/release/wxkeep（含 wxprobe 
 wxkeep doctor          # 先体检：看当前状态与精确下一步
 sudo wxkeep patch      # 打补丁（备份→打点→重签→验证，附带更新防护+隐私加固）
 wxkeep verify          # 行为级证明补丁生效
-wxkeep restore         # 全量还原（幂等，随时可退）
+wxkeep restore         # 全量还原（幂等，随时可退；被 sudo 打的机器同样加 sudo）
 wxkeep versions        # 本机构建号与兼容目录
 wxkeep locate          # 未知新构建号：签名配方自动定位
 
@@ -63,9 +64,9 @@ wxkeep privacy-guard --action status  # 隐私加固状态
 
 ## 支持版本
 
-完整双架构清单见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)（由 `tools/gen_matrix.py` 自动生成，129 个构建号）。
+完整双架构清单见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)（由 `tools/gen_matrix.py` 自动生成，131 个构建号）。
 
-- **4.x**：4.1.13 全线、4.1.15 全家族、4.2.0 线（270340-270353 + 270385-270389）——revoke/keeptip/update 三面双架构
+- **4.x**：4.1.13 全线、4.1.15 全家族、4.2.0 线（270340-270353 + 270385-270390）、4.2.1 线（270601/270604）——revoke/keeptip/update 三面双架构
 - **3.x**（3.5.5-3.8.10.17，16 构建）：silent/keeptip/update 三面双架构（行为差异见[已知限制](#已知限制)）
 - **未收录的新构建**：`wxkeep patch` 自动跑签名配方定位（配方代不变时 day-0 可用），或显式 `wxkeep locate [--append]`
 
@@ -131,16 +132,19 @@ expected 原始字节门 → 全量写前预检 → WAL journal → 自动备份
 
 ```bash
 swift build -c release
-swift test                    # 363 项（含真 codesign 集成、模糊/变异测试、崩溃一致性深度门）
+make test                     # 393 项（含真 codesign 集成、模糊/崩溃一致性深度门；串行 + TestingMacros 显式装载）
 WXKEEP_REAL_DYLIB=/path/to/pristine/wechat.dylib swift test   # + 真实 dylib 全链路
 ```
 
 ## 完全卸载
 
 ```bash
-sudo wxkeep restore        # ① 字节级全量还原（幂等；重签回可启动态）
-wxkeep runtime remove      # ② 移除运行时组件注入（未装过则无操作）
-brew uninstall 0xGenesi/tap/wxkeep   # ③ 卸载 CLI 本体（可选）
+sudo wxkeep restore                  # ① 字节级全量还原（幂等；重签回可启动态）
+wxkeep runtime remove                # ② 移除运行时组件注入（未装过则无操作）
+wxkeep update-guard --action on      # ③ 恢复微信自动更新（restore 不附带偏好写入——
+                                     #    缺此步 = 微信自动更新开关永久关闭）
+wxkeep privacy-guard                 # ④ 恢复遥测键（同因；无恢复方向命令默认即恢复）
+brew uninstall 0xGenesi/tap/wxkeep   # ⑤ 卸载 CLI 本体（可选）
 ```
 
 数据目录 `~/Library/Application Support/wxkeep/`（备份/定位数据/复原报告）
@@ -185,7 +189,7 @@ unprotected/partial 等事实态）；退出 1 = 「需立即处置」信号—�
 | 文档 | 内容 |
 |---|---|
 | [docs/README.md](docs/README.md) | **文档索引**（现行契约 / 方法论 / 历史档案导航） |
-| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | 129 构建双架构兼容矩阵（自动生成） |
+| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | 131 构建双架构兼容矩阵（自动生成） |
 | [docs/MAINTAINING.md](docs/MAINTAINING.md) | 维护 SOP：新构建适配、发版、审计方法 |
 | [docs/FMEA.md](docs/FMEA.md) | 故障模式登记册：每行 = 模式 × 防线 × 检出 × 测试 |
 | [docs/RUNTIME-DESIGN.md](docs/RUNTIME-DESIGN.md) | 运行时组件设计：hook 谱系、身份门、安装链 |

@@ -6,10 +6,10 @@ import Foundation
 /// dylib 侧的 WXKEEP_DYLIB_VERSION 串必须与本值同步（runtime.m
 /// wxkeep_dylib_version_tag；RuntimeHookTests 契约锁双侧一致）。
 enum WxkeepVersion {
-    // 141 轮 0.2.18→0.2.19：140 续② 曾以「0.2.18」名义构建并装机 pre-141
-    // dylib（含 keyctor 崩溃面、无版本自标识）——tag 未切，直接让版本身份
-    // 前进，装面版本门凭「无自标识串」即可拒旧件，避免同号双身。
-    static let current = "0.2.19"
+    // 146 轮 0.2.19→0.2.20：P0 隐式候选信任规则 + config.local/sudo 门 +
+    // get-task-allow 随包注入等行为面变化。三面同步（CLI/Formula/dylib 串
+    // + GUI expectedCLIVersion）；装面版本门凭 dylib 自标识串比对。
+    static let current = "0.2.20"
 }
 
 struct Wxkeep: ParsableCommand {
@@ -19,6 +19,13 @@ struct Wxkeep: ParsableCommand {
         version: WxkeepVersion.current,
         subcommands: [Versions.self, Patch.self, Restore.self, Locate.self, Verify.self, DoctorCommand.self, UpdateDataCmd.self, ManifestCmd.self, UpdateGuardCommand.self, PrivacyGuardCommand.self, CloneCommand.self, RuntimeCommand.self, DbKeysCommand.self]
     )
+
+    /// 146 轮：根命令挂同款选项组——`wxkeep --config X doctor` / `wxkeep -a <app>
+    /// patch` 此前 exit 64「Unknown option '--config'」（144 轮登记「新手坑
+    /// 两次」）。ArgumentParser 语义：同一 ParsableArguments 类型出现在父子
+    /// 两级时首次遇到即解码、子级复用（previouslyDecoded），选项放在子命令
+    /// 前后皆可。
+    @OptionGroup var options: Options
 
     struct Options: ParsableArguments {
         @Option(name: [.customShort("a"), .long], help: "Path of WeChat.app", transform: {
@@ -90,7 +97,7 @@ extension Wxkeep {
         @Flag(help: "Allow entries without `expected` provenance bytes (quarantined by default).")
         var allowUnverified: Bool = false
 
-        @Option(name: [.customShort("o"), .long], help: "Comma-separated subset of targets (e.g. revoke,update; `revoke` = the variant's anti-revoke target)")
+        @Option(name: [.customShort("o"), .long], help: "Comma-separated subset of targets (e.g. revoke,update; `revoke` = the anti-revoke target of the current --variant; `keeptip` = alias of `revoke-keeptip`, implies variant keeptip)")
         var only: String?
 
         @Flag(help: "Skip re-signing after patching (debug only — the bundle will be killed on launch).")
@@ -120,8 +127,14 @@ extension Wxkeep {
             }
             let build = try WeChatApp.buildNumber(app: options.app)
             let version = WeChatApp.marketingVersion(app: options.app).map { " (v\($0))" } ?? ""
-            print("build \(build)\(version) — variant \(variant.rawValue)\(dryRun ? " — dry run" : "")")
             let onlyList = Engine.parseOnlyList(only)
+            // 146 轮：--only 显式点名另一防撤回变体（silent 下 `--only keeptip`）
+            // 按被点名的变体执行——引擎同款归一；头部如实显示生效变体，journal /
+            // 审计账也记生效值（doctor 对账口径一致）。
+            let effectiveVariant = Engine.effectiveVariant(variant: variant.rawValue, only: onlyList)
+            let variantNote = effectiveVariant == variant.rawValue
+                ? "" : "（--only 点名 \(effectiveVariant == "keeptip" ? "keeptip" : "revoke") 目标 → 按 \(effectiveVariant) 变体执行）"
+            print("build \(build)\(version) — variant \(effectiveVariant)\(variantNote)\(dryRun ? " — dry run" : "")")
             // journal 残留在场（上次 patch 死在收口前）→ 本次成功路径**强制重签**
             // 一次（不受 wroteAnything 门）：全部 alreadyPatched 的幂等重跑会
             // 跳过重签直接 complete()，把「字节已改+陈旧签名」的启动必崩态洗白
@@ -139,7 +152,7 @@ extension Wxkeep {
             // 后由 complete 收口。中断（SIGKILL/断电）→ journal 残留 →
             // doctor 精确指路。dry-run 不写盘，不立 journal。
             if !dryRun {
-                try PatchJournal.begin(kind: .patch, build: build, variant: variant.rawValue,
+                try PatchJournal.begin(kind: .patch, build: build, variant: effectiveVariant,
                                        app: options.app.path)
             }
             var summaryOrNil: Engine.RunSummary? = nil
@@ -151,7 +164,7 @@ extension Wxkeep {
                     updateTargetsInCatalog = config.entry(build: build)!
                         .targets.contains { $0.identifier.hasPrefix("update") }
                     summaryOrNil = try Engine.patch(
-                        app: options.app, build: build, config: config, variant: variant.rawValue,
+                        app: options.app, build: build, config: config, variant: effectiveVariant,
                         dryRun: dryRun, allowUnverified: allowUnverified, only: onlyList)
                 } else {
                     // Auto-locate fallback: uncatalogued build → run signature recipes.
@@ -188,7 +201,7 @@ extension Wxkeep {
                     print("recipes resolved: \(synthesized.targets.map { t in t.identifier }.joined(separator: ", "))")
                     updateTargetsInCatalog = synthesized.targets.contains { $0.identifier.hasPrefix("update") }
                     summaryOrNil = try Engine.patch(
-                        app: options.app, versionEntry: synthesized, variant: variant.rawValue,
+                        app: options.app, versionEntry: synthesized, variant: effectiveVariant,
                         dryRun: dryRun, allowUnverified: allowUnverified, only: onlyList)
                 }
             } catch {
@@ -208,10 +221,15 @@ extension Wxkeep {
                     if !(pendingAudit.exists && pendingAudit.record == nil) {
                         let merged = PatchAudit.mergedRecord(
                             previous: pendingAudit.record, build: build,
-                            variant: variant.rawValue, app: options.app.path,
+                            variant: effectiveVariant, app: options.app.path,
                             written: failed.auditSites, restored: failed.restoredSites)
+                        // 146 轮 E-04：合并后空账（如 undo 臂把旧账位点全部还原）
+                        // 此前既不写也不清——pending 旧记录残留，doctor 对账把
+                        // 已还原位点判成假 stale。空账 = 收口事实，显式 clear。
                         if !merged.sites.isEmpty {
                             try? PatchAudit.write(record: merged)
+                        } else if pendingAudit.exists {
+                            PatchAudit.clear()
                         }
                     }
                 }
@@ -249,7 +267,7 @@ extension Wxkeep {
                     // 保持 pending（doctor 指引不受影响），账本 best-effort。
                     if summary.wroteAnything {
                         Wxkeep.writeAuditLedger(summary: summary, build: build,
-                                              variant: variant.rawValue, app: options.app.path)
+                                              variant: effectiveVariant, app: options.app.path)
                     }
                     throw error
                 }
@@ -259,25 +277,38 @@ extension Wxkeep {
                 // 带」——dcbad63 审查把 restore 的「不附带偏好写入」正确原则
                 // 误删到了 patch 头上（restore 保持不附带；patch 恢复附带）。
                 // best-effort 如实分报，失败不拆已完成的补丁事务。
-                print("------ Update guard ------")
-                if UpdateGuard.disable() {
-                    // 142 轮 P2：字节级条款按事实说话（审计账 identifiers 实测
-                    // ——本事务写了 update 位点 / catalog 带而已先前在位 / 本
-                    // 构建根本没有。22/128 构建无 update 目标，旧文案在那些
-                    // 构建上是谎报）
-                    let wroteUpdateNow = summary.auditSites.contains { $0.identifier.hasPrefix("update") }
-                    let byteClause = wroteUpdateNow
-                        ? "字节级更新目标已随本次 patch 写入"
-                        : (updateTargetsInCatalog ? "字节级更新目标已在位（先前事务写入）" : "本构建无字节级更新目标——偏好层是唯一防线")
-                    print("  更新防护已开启（防升级覆盖补丁；4.1.13+ 两键 best-effort，\(byteClause)）")
+                // 146 轮 C-06：偏好域是**主微信**的 com.tencent.xinWeChat——
+                // 对克隆体（--app 指向 clone）附带写会把「关闭主微信自动更新/
+                // 遥测」的偏好强加给主安装（克隆多开机器上主微信可能就是要让
+                // 它自己更新的那份），且「防升级覆盖补丁」文案对克隆体失实
+                //（克隆不参与 brew/官方升级链）。非主安装路径跳过附带块并
+                // 点名说明；主安装判定 = 既有 Clone.isClone。
+                let isCloneBundle = Clone.isClone(app: options.app)
+                if isCloneBundle {
+                    print("------ Preferences ------")
+                    print("  ℹ︎ 克隆体跳过附带偏好写入（update-guard/privacy-guard 作用于主微信域"
+                          + " com.tencent.xinWeChat——需要时对主安装显式跑 `wxkeep update-guard` / `wxkeep privacy-guard`）")
                 } else {
-                    print("  ⚠️ 更新防护偏好未完全生效——可稍后 `wxkeep update-guard` 重试")
-                }
-                print("------ Privacy guard ------")
-                if PrivacyGuard.disable() {
-                    print("  遥测/诊断上报已最小化")
-                } else {
-                    print("  ⚠️ 遥测最小化未完全生效——可稍后 `wxkeep privacy-guard` 重试")
+                    print("------ Update guard ------")
+                    if UpdateGuard.disable() {
+                        // 142 轮 P2：字节级条款按事实说话（审计账 identifiers 实测
+                        // ——本事务写了 update 位点 / catalog 带而已先前在位 / 本
+                        // 构建根本没有。22/128 构建无 update 目标，旧文案在那些
+                        // 构建上是谎报）
+                        let wroteUpdateNow = summary.auditSites.contains { $0.identifier.hasPrefix("update") }
+                        let byteClause = wroteUpdateNow
+                            ? "字节级更新目标已随本次 patch 写入"
+                            : (updateTargetsInCatalog ? "字节级更新目标已在位（先前事务写入）" : "本构建无字节级更新目标——偏好层是唯一防线")
+                        print("  更新防护已开启（防升级覆盖补丁；4.1.13+ 两键 best-effort，\(byteClause)）")
+                    } else {
+                        print("  ⚠️ 更新防护偏好未完全生效——可稍后 `wxkeep update-guard` 重试")
+                    }
+                    print("------ Privacy guard ------")
+                    if PrivacyGuard.disable() {
+                        print("  遥测/诊断上报已最小化")
+                    } else {
+                        print("  ⚠️ 遥测最小化未完全生效——可稍后 `wxkeep privacy-guard` 重试")
+                    }
                 }
             }
             if !dryRun && summary.wroteAnything {
@@ -290,7 +321,7 @@ extension Wxkeep {
             }
             if !dryRun {
                 Wxkeep.writeAuditLedger(summary: summary, build: build,
-                                      variant: variant.rawValue, app: options.app.path)
+                                      variant: effectiveVariant, app: options.app.path)
                 PatchJournal.complete()   // 事务确认成功（无写入或写入+重签均达终态）
             }
             print(dryRun ? "dry run complete — nothing written" : "done")
@@ -363,6 +394,23 @@ extension Wxkeep {
             + "（Terminal/iTerm/Warp 等），然后重试。")
     }
 
+    /// guard 命令的 --action 与位置参数二选一（146 轮）：都给且一致=放行，
+    /// 不一致=拒（不猜用户意图）；都没给=缺省值。
+    static func resolveAction<A: Equatable & RawRepresentable>(
+        flag: A?, positional: A?, default defaultValue: A
+    ) throws -> A where A.RawValue == String {
+        switch (flag, positional) {
+        case let (given?, nil): return given
+        case let (nil, given?): return given
+        case let (f?, p?):
+            guard f == p else {
+                throw ValidationError("--action \(f.rawValue) 与位置参数 \(p.rawValue) 不一致——二选一")
+            }
+            return f
+        case (nil, nil): return defaultValue
+        }
+    }
+
     /// 写前失败判别（111 轮，journal 收口覆盖面补全）：引擎/补丁器在任何
     /// 字节写入**之前**抛出的错误族——这类失败若不收口 journal，doctor 会
     /// 把正常失败报成 interrupted transaction、开出注定再失败的重跑处方
@@ -384,7 +432,8 @@ extension Wxkeep {
             switch e {
             case .unsupportedBuild, .variantUnavailable, .restoreUnavailable,
                  .variantDeprecated, .foreignVariantPatched,
-                 .onlyNoMatch:      // 143 轮：--only 全未命中=选靶失败，字节必未写
+                 .onlyNoMatch,      // 143 轮：--only 全未命中=选靶失败，字节必未写
+                 .onlyAmbiguous:    // 146 轮：--only 歧义同为选靶失败
                 return true
             }
         }
@@ -651,10 +700,18 @@ extension Wxkeep {
 
         @OptionGroup var options: Options
 
-        @Option(help: "off = 开启防护（关闭微信自动更新，默认）/ on = 恢复更新检查 / status = 查看状态")
-        var action: Action = .off
+        @Option(help: "off = 开启防护（关闭微信自动更新，缺省）/ on = 恢复更新检查 / status = 查看状态")
+        var action: Action?
+
+        /// 146 轮：子命令式写法 `wxkeep update-guard status|on|off`（与
+        /// `runtime status` 同风格——此前 exit 64「Unexpected argument」，真机
+        /// 上最顺手的写法恰好不可用）。与 --action 等价，二选一。
+        @Argument(help: "同 --action：status / on / off（省掉 --action 的简写）")
+        var actionPositional: Action?
 
         mutating func run() throws {
+            let action = try Wxkeep.resolveAction(
+                flag: action, positional: actionPositional, default: .off)
             switch action {
             case .status:
                 let statuses = UpdateGuard.read()
@@ -1495,7 +1552,7 @@ extension Wxkeep {
             dylibSearchOrder(
                 explicit: explicit,
                 env: ProcessInfo.processInfo.environment["WXKEEP_RUNTIME_DYLIB"],
-                exePath: CommandLine.arguments[0],
+                exePath: ExecutablePath.current(),
                 cwd: FileManager.default.currentDirectoryPath
             ).first { FileManager.default.fileExists(atPath: $0) }
         }
@@ -1586,14 +1643,19 @@ extension Wxkeep {
         /// libexec 链出去），探针永远找不到（与 dylibSearchOrder 同序修正）。
         static func locateWxprobe() -> URL? {
             let fm = FileManager.default
-            let exeDirs = [
-                // 解析后的真实目录（brew Cellar 布局命中 ../libexec）
-                URL(fileURLWithPath: CommandLine.arguments[0])
+            var exeDirs = [
+                // 解析后的真实目录（brew Cellar 布局命中 ../libexec）——
+                // 146 轮 P1-1：经 ExecutablePath 解析，PATH 裸名调用不再
+                // 相对 cwd 误指。
+                URL(fileURLWithPath: ExecutablePath.current())
                     .resolvingSymlinksInPath().deletingLastPathComponent(),
-                // 未解析目录（手工并排放置 / PATH 直装场景）
-                URL(fileURLWithPath: CommandLine.arguments[0])
-                    .deletingLastPathComponent(),
             ]
+            // 未解析目录（手工并排放置 / PATH 直装场景）——argv[0] 是裸名
+            // （PATH 调用）时无未解析目录可言，跳过（旧形态会把 cwd 误当
+            // exe 目录）。
+            if let argv0 = CommandLine.arguments.first, argv0.contains("/") {
+                exeDirs.append(URL(fileURLWithPath: argv0).deletingLastPathComponent())
+            }
             var cands: [URL] = []
             for dir in exeDirs {
                 cands.append(dir.appendingPathComponent("wxprobe"))
@@ -2013,6 +2075,18 @@ extension Wxkeep {
                 }
                 try PatchJournal.begin(kind: .runtimeInstall, build: build, variant: nil,
                                        app: options.app.path)
+                // 146 轮 R-3：零字节写前失败 / 完全回滚成功的事务**就地收口**
+                //（旧账保全，与 patch/restore 路径的 isPreWriteFailure 同纪律）。
+                // journal 留 pending 会让 doctor 开「restore 收口」处方——对
+                // Apple 原始签名的 bundle 重签 = 无谓降级 ad-hoc；回滚失败的
+                // 半套态**不收口**（journal 引导 doctor 指引仍在）。
+                func closeJournalIfClean() {
+                    if let prev = journalAtStart.record, journalAtStart.exists {
+                        PatchJournal.restore(record: prev)
+                    } else {
+                        PatchJournal.complete()
+                    }
+                }
                 var backup: URL!
                 var wechatDylibBackup: URL?
                 do {
@@ -2034,7 +2108,13 @@ extension Wxkeep {
                     throw error
                 }
 
-                var data = try Data(contentsOf: main)
+                var data: Data
+                do {
+                    data = try Data(contentsOf: main)
+                } catch {
+                    closeJournalIfClean()   // R-3：读失败=零字节写前失败
+                    throw error
+                }
                 do {
                     try MachOInjector.insertLoadDylib(data: &data, dylibInstallPath: lcPath)
                     // 主可执行整体覆写走原子替换 + 权限保留（SafeWrite）：撕裂
@@ -2042,6 +2122,7 @@ extension Wxkeep {
                     try SafeWrite.overwrite(data, to: main)
                 } catch {
                     Wxkeep.printPermissionHintIfTCC(error)
+                    closeJournalIfClean()   // R-3：注入失败/原子替换失败=零目标字节
                     throw error
                 }
                 // 写盘后重读验证（2026-09-18 事故防线：LC 必须真的在场，
@@ -2051,6 +2132,7 @@ extension Wxkeep {
                     // 回滚结果如实分报：说「已回滚」而实际没滚 = 把用户留在
                     // 坏态还断了求助线索。
                     let restored = (try? SafeWrite.overwrite(Data(contentsOf: backup), to: main)) != nil
+                    if restored { closeJournalIfClean() }   // R-3：完全回滚=事务终态
                     throw ValidationError(restored
                         ? "LC_LOAD_DYLIB 写入未生效（已回滚备份）——请汇报此问题"
                         : "LC_LOAD_DYLIB 写入未生效且回滚失败——请手工恢复: \(backup.path) → \(main.path)")
@@ -2115,6 +2197,7 @@ extension Wxkeep {
                             // 回滚结果如实分报（100 轮原则）：说「已回滚」而实际
                             // 没滚 = 把用户留在「有 LC 无 dylib」必崩态还断线索。
                             let restored = (try? SafeWrite.overwrite(Data(contentsOf: backup), to: main)) != nil
+                            if restored { closeJournalIfClean() }   // R-3：完全回滚=事务终态
                             throw ValidationError(restored
                                 ? "入口补丁写入失败且本机无进程内武装通道——已回滚主程序，未安装。"
                                 : "入口补丁写入失败且回滚失败——请手工恢复: \(backup.path) → \(main.path)（恢复前勿启动微信）")
@@ -2150,45 +2233,83 @@ extension Wxkeep {
                     if !mainRestored {
                         print("⚠️ 主程序回滚失败——请手工恢复: \(backup.path) → \(main.path)（恢复前勿启动微信）")
                     }
-                    try? fm.removeItem(at: dest)
+                    let dylibRemoved = (try? fm.removeItem(at: dest)) != nil
+                    var trampolineRestored = true
                     if entrySlotWritten, let dylibBackup = wechatDylibBackup {
                         do {
                             try SafeWrite.overwrite(Data(contentsOf: dylibBackup), to: wechatDylibURL)
                         } catch {
+                            trampolineRestored = false
                             print("⚠️ wechat.dylib 入口跳板回滚失败: \(error.localizedDescription)"
                                   + "——请手工恢复: \(dylibBackup.path) → \(wechatDylibURL.path)")
                         }
                     }
+                    // R-3：完全回滚成功 = 回到装前终态，journal 就地收口（免
+                    // doctor 假 INTERRUPTED → Apple 原签 bundle 被处方重签降级）。
+                    // 任一回滚失败 = 半套态，journal 留 pending 引导 doctor。
+                    if mainRestored && dylibRemoved && trampolineRestored { closeJournalIfClean() }
                     throw error
                 }
                 print("✓ runtime 已注入（微信下次启动时加载）")
+                // hooks 地址表随装写入 runtime.json（新构建 day-0 数据通道，
+                // 详见 RuntimeConfig 注释）；tip_text/rewrite_self 不在管理面，
+                // 用户手写的值原样保留。
+                // 146 轮 P1-5：写失败**先于** journal.complete 处理——本构建
+                // 不在内置兜底表时（arm64 T6 入口补丁路线），跳板已在盘上而
+                // dylib 按 UUID 匹配不到行 → SLOT 恒不填 → 首次 parse 即崩
+                //（dylib bootlog「盘上入口补丁在场而 SLOT 未填」的矛盾态）。
+                // 此时整装回滚（主程序还原 + 入口跳板还原 + dylib 移除），
+                // 与上方 LC 失败臂同一回滚面；完全回滚成功则 journal 就地收
+                // 口（R-3 纪律），任一回滚失败留 pending 引导 doctor。内置表
+                // 覆盖的构建（270099 x64）保持警告+处方不回滚（inline 路线不
+                // 依赖外部表，装上仍可用）。
+                var hooksRows = 0
+                var hooksBuilds: [String] = []
+                var hooksError: Error?
+                do {
+                    let rows = try RuntimeConfig.mergeKnownHooks()
+                    hooksRows = rows.count
+                    for r in rows where !hooksBuilds.contains(r.build) { hooksBuilds.append(r.build) }
+                } catch {
+                    hooksError = error
+                }
+                if let hooksError {
+                    if !RuntimeConfig.knownHooks.contains(where: { $0.build == build }) {
+                        print("  ⚠️ runtime.json hooks 写入失败：\(hooksError.localizedDescription)")
+                        print("     本构建（\(build)）不在内置兜底表——跳板在盘而 dylib 无行可匹配 = parse 必崩态，整装回滚。")
+                        Wxkeep.printPermissionHintIfTCC(hooksError)
+                        let mainRestored = (try? SafeWrite.overwrite(Data(contentsOf: backup), to: main)) != nil
+                        if !mainRestored {
+                            print("⚠️ 主程序回滚失败——请手工恢复: \(backup.path) → \(main.path)（恢复前勿启动微信）")
+                        }
+                        let dylibRemoved = (try? fm.removeItem(at: dest)) != nil
+                        var trampolineRestored = true
+                        if entrySlotWritten, let dylibBackup = wechatDylibBackup {
+                            do {
+                                try SafeWrite.overwrite(Data(contentsOf: dylibBackup), to: wechatDylibURL)
+                            } catch {
+                                trampolineRestored = false
+                                print("⚠️ wechat.dylib 入口跳板回滚失败: \(error.localizedDescription)"
+                                      + "——请手工恢复: \(dylibBackup.path) → \(wechatDylibURL.path)")
+                            }
+                        }
+                        // R-3 同纪律：完全回滚成功 = 回到装前终态，journal 收口
+                        //（免 doctor 假 INTERRUPTED 处方）；任一失败留 pending。
+                        if mainRestored && dylibRemoved && trampolineRestored { closeJournalIfClean() }
+                        throw hooksError
+                    }
+                    print("  ⚠️ runtime.json hooks 写入失败: \(hooksError.localizedDescription)")
+                    print("     内置地址表含本构建（\(build)）——hook 仍可武装；重跑 `wxkeep runtime hooks` 补写外部表")
+                }
                 PatchJournal.complete()   // 四步事务（LC+跳板+dylib+重签）确认成功
                 // 清掉上一次安装期的 marker：它是 dylib 启动回写的历史证据，
                 // 留着会让 `runtime status` 在本次安装尚未启动微信时展示上一
                 // 代的「已加载/已武装/fires」快照——新装周期从「无记录」起算。
                 // 全候选位清（含沙盒回落位，77 续对偶修复）。
                 RuntimeConfig.removeAllMarkers()
-                // hooks 地址表随装写入 runtime.json（新构建 day-0 数据通道，
-                // 详见 RuntimeConfig 注释）；tip_text/rewrite_self 不在管理面，
-                // 用户手写的值原样保留。
-                do {
-                    let rows = try RuntimeConfig.mergeKnownHooks()
-                    var builds: [String] = []
-                    for r in rows where !builds.contains(r.build) { builds.append(r.build) }
-                    print("  hooks: \(rows.count) 行（runtime.json，构建 \(builds.joined(separator: "/"))）")
-                    print("  文案: `wxkeep runtime tip '\"⚠️\" 撤回了一条消息'`（自动双位原子写入；")
-                    print("         手编 runtime.json 需同时改双份且必须是 plist 格式——命令免踩这些坑）")
-                } catch {
-                    print("  ⚠️ runtime.json hooks 写入失败: \(error.localizedDescription)")
-                    // 123 轮体检 P1：内置表仅 270099 x64 一行——对其它构建
-                    // 「当前构建仍可用」是假话（hook 永不武装）。按行在场与否
-                    // 如实分报。
-                    if RuntimeConfig.knownHooks.contains(where: { $0.build == build }) {
-                        print("     重跑 `wxkeep runtime hooks` 补写地址表——跳过则本构建 hook 不武装")
-                    } else {
-                        print("     内置地址表仅含 270099 x64——本构建（\(build)）无行，hook 将不武装")
-                    }
-                }
+                print("  hooks: \(hooksRows) 行（runtime.json，构建 \(hooksBuilds.joined(separator: "/"))）")
+                print("  文案: `wxkeep runtime tip '\"⚠️\" 撤回了一条消息'`（自动双位原子写入；")
+                print("         手编 runtime.json 需同时改双份且必须是 plist 格式——命令免踩这些坑）")
                 print("  验证: 启动微信后运行 wxkeep runtime status")
                 print("  移除: wxkeep runtime remove")
             }
@@ -2451,14 +2572,31 @@ extension Wxkeep {
         enum Action: String, ExpressibleByArgument { case status, off }
 
         @OptionGroup var options: Options
-        @Option(help: "off = 最小化遥测/诊断上报（默认）/ status = 查看状态（本命令无恢复方向——上报键原本默认开）")
-        var action: Action = .off
+        @Option(help: "off = 最小化遥测/诊断上报（缺省）/ status = 查看状态（本命令无恢复方向——上报键原本默认开）")
+        var action: Action?
+
+        /// 146 轮：`wxkeep privacy-guard status` 子命令式简写（同 update-guard）。
+        @Argument(help: "同 --action：status / off（省掉 --action 的简写）")
+        var actionPositional: Action?
 
         mutating func run() throws {
+            let action = try Wxkeep.resolveAction(
+                flag: action, positional: actionPositional, default: .off)
             switch action {
             case .status:
-                print(PrivacyGuard.render(PrivacyGuard.read()))
-                print(PrivacyGuard.allGuarded ? "隐私加固：已开启" : "隐私加固：未开启")
+                let statuses = PrivacyGuard.read()
+                print(PrivacyGuard.render(statuses))
+                // 146 轮 C-03：unreadable-sentinel 分支（143 轮 B-P2-9 在
+                // update-guard 修过的同型漏网）——sudo+ssh 下全部键读为
+                // <unreadable> 时被汇总成「未开启」误导用户去重跑写侧
+                //（写侧同样会失败，死循环）。点名语境给正确出口。
+                if !PrivacyGuard.allGuarded,
+                   statuses.contains(where: { $0.value == "<unreadable>" }) {
+                    print("隐私加固：不可读（sudo/ssh 语境——偏好域属真实用户，root 读不到）")
+                    print("  在真实用户会话的终端（不经 sudo/ssh）重跑本命令查看；doctor 的人话行同口径")
+                } else {
+                    print(PrivacyGuard.allGuarded ? "隐私加固：已开启" : "隐私加固：未开启")
+                }
             case .off:
                 if WeChatApp.isRunning(app: options.app) {
                     throw ValidationError("WeChat 正在运行（偏好写入会被 cfprefd 丢弃）。退出后重试，或随 patch/update-guard 一同执行。")
@@ -2613,7 +2751,7 @@ extension Wxkeep {
             // entitlement. Probe the real capability (one worker spawn on a
             // ret-only blob) instead of inferring from boot-args, and say so
             // BEFORE running.
-            if !Verifier.workerCanExecute(binary: URL(fileURLWithPath: CommandLine.arguments[0])) {
+            if !Verifier.workerCanExecute(binary: URL(fileURLWithPath: ExecutablePath.current())) {
                 print("ℹ︎ behavioral verification could not map executable memory on this machine "
                       + "(arm64 uses MAP_JIT; hardened runtime would need the JIT entitlement — "
                       + "`wxkeep doctor` has background). "
@@ -2650,7 +2788,10 @@ extension Wxkeep {
                     print("  revokemsg-predicate(\"\(r.text)\") = \(r.executed ? (r.returned ? "1" : "0") : "skip")")
                 }
                 if let failure = Verifier.verdictPredicate(results: results, spec: spec) {
-                    throw ValidationError(String(describing: failure))
+                    // 146 轮 C-04：行为判定失败 ≠ 参数拼错（同走 exit 64 时脚本
+                    // 无法区分「命令用错」与「验证不通过」）。EX_SOFTWARE(70) =
+                    // 工具判定面失败；参数校验仍归 ArgumentParser 的 64。
+                    throw ExitCode(70)
                 }
                 print(state == .pristine
                       ? "✓ predicate matches the family ground truth (harness + input path verified)。"
@@ -2664,7 +2805,9 @@ extension Wxkeep {
                     print("  isRevokemsg(\"\(r.text)\") = \(r.executed ? (r.returned ? "1" : "0") : "skip")")
                 }
                 if let failure = Verifier.verdict(results: results, spec: spec, state: state) {
-                    throw ValidationError(String(describing: failure))
+                    // 146 轮 C-04 同门：见上（verdictPredicate 分支）。failure
+                    // 细节已由 print 行在上方如实展示。
+                    throw ExitCode(70)
                 }
                 print(state == .pristine
                       ? "✓ behavior matches the PRISTINE expectation (function classifies correctly)"
@@ -2879,11 +3022,10 @@ extension Wxkeep {
             // watch 级提示（amfiRisk=watch、auditState=stale、崩溃报告）按
             // 143 轮哲学不参与退出码。GUI 消费端已同轮改为「有 JSON 即信，
             // 退出码仅作诊断」——合同见 README doctor 节与 GUI 源码注释。
-            if report.journal != nil
-                || report.signatureValid == false
-                || report.overall == Doctor.Overall.mixed
-                || report.overall == Doctor.Overall.unsupportedBuild
-                || report.manifest?.hasPrefix("invalid:") == true {
+            // 146 轮 P1-10：判定抽为 Doctor.needsAttention 纯函数（合成
+            // Report 全组合可测——CLI 子进程面签名夹具不可 codesign，纯函数
+            // 面才是合同的完整覆盖）。
+            if Doctor.needsAttention(report) {
                 throw ExitCode(1)
             }
         }

@@ -46,6 +46,9 @@ struct Doctor {
         // 注入在位但微信尚未启动过时无法判定武装与否。
         var runtimeInjected: Bool? = nil
         var runtimeHookArmed: Bool? = nil
+        /// 146 轮 C-02：LC_LOAD_DYLIB 在场而 runtime dylib 缺失 = dyld 必崩
+        /// 混合态（退出码合同条件之一）。渲染面此态另有 verdict 行。
+        var runtimeLcMixed: Bool = false
         // 偏好层守护（142 轮 P2：入 JSON 合同——此前只活在人读渲染里，
         // 机器消费方无法复现两行 canonical 视图/感知失守回退）。
         var updateGuard: String = ""
@@ -116,6 +119,22 @@ struct Doctor {
         static let unprotected = "unprotected"
         static let unsupportedBuild = "unsupported_build"
         static let mixed = "mixed"
+    }
+
+    /// doctor 退出码合同的纯判定（146 轮 P1-10 测试缺口①：五条件此前内联
+    /// 在 DoctorCommand.run 尾部零断言——KillMatrix 对 doctor 用
+    /// expectExit0:false，doctor 崩了矩阵也绿）。exit 1 ⟺ true；普通状态值
+    ///（watch 级提示、audit stale、unprotected/partial）不算错。
+    /// 146 轮 C-02：LC 在场而 dylib 缺失的 dyld 必崩混合态此前只有 verdict
+    /// 行（人读），不进退出码合同——脚本/GUI 无法机读这一必崩态。新增
+    /// runtimeLcMixed 进合同。
+    static func needsAttention(_ report: Report) -> Bool {
+        report.journal != nil
+            || report.signatureValid == false
+            || report.overall == Overall.mixed
+            || report.overall == Overall.unsupportedBuild
+            || report.manifest?.hasPrefix("invalid:") == true
+            || report.runtimeLcMixed
     }
 
     // MARK: - Pure AMFI assessment (unit-testable)
@@ -272,7 +291,12 @@ struct Doctor {
         }
 
         let running = WeChatApp.isRunning(app: app)
+        // 146 轮 D3（真机）：writable 判主可执行文件、patch/restore 前置判
+        // Contents 目录——chmod a-w Contents 时 patch 拒绝而 doctor 报
+        // writable: yes，自相矛盾。可写 = 两个门同时过（主程序定点写 +
+        // bundle 内文件创建都以 Contents 可写为前提）。
         let writable = fm.isWritableFile(atPath: main.path)
+            && fm.isWritableFile(atPath: app.appendingPathComponent("Contents").path)
 
         // 签名有效性实测（110 轮修）：-dvv 只读内嵌签名结构——补丁字节改后
         // 不重签，它照样报 Signature=adhoc（甚至 original），「字节已改+陈旧
@@ -338,7 +362,9 @@ struct Doctor {
         if !rosettaTargets.isEmpty {
             verdicts.append("Rosetta 执行态：二进制无 \(nativeArch) 切片，\(rosettaTargets.joined(separator: "；")) —— 判定按实际执行的切片（若在「显示简介」里强制过 Rosetta 的双切片构建，此判定不覆盖，请复原设置）")
         }
+        var runtimeLcMixed = false
         if runtimeInjected && !runtimeDylibExists {
+            runtimeLcMixed = true
             verdicts.append("❌ LC_LOAD_DYLIB 在场但 runtime dylib 缺失 — 下次启动 dyld 必崩。修复：`\(writable ? "" : "sudo ")wxkeep runtime install` 重装，或 `\(writable ? "" : "sudo ")wxkeep runtime remove` 清掉 LC")
         }
         // 供应链与切片完整性观察。目录选择（108 轮修）：显式 --config 时验
@@ -358,6 +384,7 @@ struct Doctor {
         }
         var overall: String
         var hasKeeptip2Leftover = false
+        var hasUnknownBytes = false
         if let entry = versionEntry, configKnown {
             // 废弃变体残留（共享位点不算）：有则告警并给清理路径。
             let leftovers = (try? Engine.deprecatedLeftovers(
@@ -376,6 +403,7 @@ struct Doctor {
             let gating = patchStates.filter { $0.key != "revoke-keeptip2" }
             if gating.values.contains("unknown") {
                 overall = Overall.mixed
+                hasUnknownBytes = true
                 verdicts.append("some native-arch patch points hold unknown bytes — restore or reinstall, then re-patch")
             } else {
                 let revoke = gating["revoke"] == "patched" || gating["revoke-keeptip"] == "patched"
@@ -399,7 +427,7 @@ struct Doctor {
         }
         if signature == "adhoc" { verdicts.append("bundle is re-signed (ad-hoc) — expected after patching") }
         if let amfiRisk, amfiRisk.level == "watch" {
-            verdicts.append("AMFI watch: ad-hoc + restricted entitlements on macOS 15+ — mainstream evidence says this runs; only act if a crash report shows Namespace CODESIGNING")
+            verdicts.append("AMFI watch: ad-hoc + restricted entitlements（新版 macOS 的收紧面）— mainstream evidence says this runs; only act if a crash report shows Namespace CODESIGNING")
         }
         if running { verdicts.append("WeChat is running — quit it before patching") }
         if !writable, ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 14 {
@@ -425,9 +453,24 @@ struct Doctor {
             nextCommand = "\(writable ? "" : "sudo ")wxkeep restore"
         } else if overall != Overall.protected {
             let sudo = writable ? "" : "sudo "
-            let hasKeeptip = versionEntry?.targets.contains { $0.identifier == "revoke-keeptip" } ?? false
-            let variant = hasKeeptip ? "keeptip" : "silent"
-            nextCommand = "\(sudo)wxkeep patch --variant \(variant)"
+            // 146 轮 G-03：unknown-bytes 混合态 verdict 说 restore-or-reinstall，
+            // nextCommand 却给 patch——半套态上叠加 patch 与「先归一」哲学相悖
+            //（patch 的变体切换 undo 救不了 unknown 字节）。mixed 的另一形态
+            //（revokeSideMixed「partially applied」）verdict 说的就是 re-run
+            // patch，nextCommand 维持 patch 口径——按形态分流。
+            if overall == Overall.mixed && hasUnknownBytes {
+                nextCommand = "\(sudo)wxkeep restore"
+            } else {
+                let hasKeeptip = versionEntry?.targets.contains { $0.identifier == "revoke-keeptip" } ?? false
+                let variant = hasKeeptip ? "keeptip" : "silent"
+                nextCommand = "\(sudo)wxkeep patch --variant \(variant)"
+            }
+        }
+        // 146 轮 C-02 同位：必崩混合态（LC 在场 dylib 缺）机器可执行处方 =
+        // remove（幂等归一，install 重试依赖外部条件）。journal 残留的覆盖
+        // 在下方（journal 处方优先级更高）。
+        if runtimeLcMixed, nextCommand == nil {
+            nextCommand = "\(writable ? "" : "sudo ")wxkeep runtime remove"
         }
         // （不再处方 AMFI boot-arg：watch 级判定无前置动作，见 assessAmfiRisk 注释）
 
@@ -538,6 +581,7 @@ struct Doctor {
             // 已有专门 verdict 行；hook 武装语义依赖 dylib 曾加载，保持门）。
             runtimeInjected: runtimeInjected,
             runtimeHookArmed: runtimeDylibExists ? runtimeHookArmed : nil,
+            runtimeLcMixed: runtimeLcMixed,
             updateGuard: Doctor.updateGuardTag(guardOn: updateGuardOn,
                                                rewrittenByApp: updateGuardRewritten,
                                                unreadable: updateGuardUnreadable),
@@ -772,13 +816,19 @@ struct Doctor {
             || gatingStates["revoke-keeptip"] == "patched"
         let byteDamage = gatingStates.values.contains { $0 == "mixed" || $0 == "unknown" }
         let anyPatched = gatingStates.values.contains { $0 == "patched" }
+        // 146 轮 C-01：构建漂移在场时 restore/patch 对当前构建必报
+        // unsupportedBuild（145 轮勘误：restore 同样需要新构建条目）——
+        // verdict 行说先 update-data，next_command 却仍是 restore/patch，
+        // GUI「复制/在终端执行」照做即失败。漂移在场 = 机器可执行处方
+        // 必须先 update-data（verdict 行如实保留在前面）。
+        let result: (verdictLines: [String], journalSummary: String?, nextCommand: String?)
         switch record.kind {
         case .patch where revokePatched && !byteDamage && record.resigned == true:
             // 111 轮修（处方收敛）：next_command 原为 `wxkeep verify`——verify
             // 不触碰 journal，照做后 doctor 每次仍给同一处方，PENDING 永不
             // 收敛（稀释真事故提示）。verify 降为人读确认步骤，机器可执行
             // 指令改幂等 patch（重跑即清 journal）。
-            return (buildDrift + ["journal from an unfinished patch run (started \(started)) — bytes look fully "
+            result = (buildDrift + ["journal from an unfinished patch run (started \(started)) — bytes look fully "
                      + "applied and re-signing was confirmed; it likely died before cleanup. "
                      + "Re-running patch (idempotent) clears the journal; "
                      + "`wxkeep verify` afterwards confirms behavior"],
@@ -788,28 +838,28 @@ struct Doctor {
             // 「重跑 patch 即收口」的旧处方会把陈旧签名洗白成 protected（全部
             // alreadyPatched → 跳过重签）。新 CLI 的幂等重跑已强制重签，但最稳
             // 指引仍是先 restore 归一（同时治签名）再重打。
-            return (["⚠️ journal from an unfinished patch run (started \(started)) — bytes look "
+            result = (["⚠️ journal from an unfinished patch run (started \(started)) — bytes look "
                      + "fully applied, but RE-SIGNING was never confirmed: the signature may not "
                      + "cover the patched bytes (launch kill). Run `\(sudo)wxkeep restore` "
                      + "(idempotent) first, then re-patch (re-run now force-resigns)"],
                     "patch@\(started)", "\(sudo)wxkeep restore")
         case .patch where !byteDamage && !anyPatched:
-            return (["journal from an unfinished patch run (started \(started)) — bytes look "
+            result = (["journal from an unfinished patch run (started \(started)) — bytes look "
                      + "pristine: the run likely failed BEFORE writing (permissions / TCC / wrong "
                      + "build) or died before the first byte. Fix the cause and re-run patch, "
                      + "or `\(sudo)wxkeep restore` to clear"],
                     "patch@\(started)", "\(sudo)wxkeep patch")
         case .patch:
-            return (["⚠️ INTERRUPTED PATCH detected (started \(started)) — the process likely died "
+            result = (["⚠️ INTERRUPTED PATCH detected (started \(started)) — the process likely died "
                      + "mid-write; bytes may be half-applied with a stale signature. "
                      + "Run `\(sudo)wxkeep restore` (idempotent) first, then re-patch"],
                     "patch@\(started)", "\(sudo)wxkeep restore")
         case .restore where !byteDamage && !anyPatched:
-            return (["journal from an unfinished restore run (started \(started)) — bytes look "
+            result = (["journal from an unfinished restore run (started \(started)) — bytes look "
                      + "pristine; re-run `\(sudo)wxkeep restore` once to clear it"],
                     "restore@\(started)", "\(sudo)wxkeep restore")
         case .restore:
-            return (["⚠️ INTERRUPTED RESTORE detected (started \(started)) — re-run "
+            result = (["⚠️ INTERRUPTED RESTORE detected (started \(started)) — re-run "
                      + "`\(sudo)wxkeep restore` to complete it (idempotent)"],
                     "restore@\(started)", "\(sudo)wxkeep restore")
         case .runtimeInstall:
@@ -817,7 +867,7 @@ struct Doctor {
             // 步骤都可能只走了一半——LC 在而 dylib 缺 = dyld 必崩混合态。
             // 收口动作 = 重跑 install（幂等重建全部组件）或 remove 清干净。
             let mixedLC = runtimeInjected && !runtimeDylibExists
-            return ([mixedLC
+            result = ([mixedLC
                      ? "⚠️ INTERRUPTED RUNTIME INSTALL detected (started \(started)) and the bundle is in the "
                        + "launch-crash mixed state (LC present, dylib missing). Run `\(sudo)wxkeep runtime remove` to clean"
                      : "journal from an unfinished runtime install (started \(started)) — components look "
@@ -830,10 +880,16 @@ struct Doctor {
                     // 执行的处方只有 remove；remove 后人工重装。
                     "\(sudo)wxkeep runtime remove")
         case .runtimeRemove:
-            return (["⚠️ INTERRUPTED RUNTIME REMOVE detected (started \(started)) — re-run "
+            result = (["⚠️ INTERRUPTED RUNTIME REMOVE detected (started \(started)) — re-run "
                      + "`\(sudo)wxkeep runtime remove` to complete it (idempotent)"],
                     "runtimeRemove@\(started)", "\(sudo)wxkeep runtime remove")
         }
+        if !buildDrift.isEmpty {
+            return (buildDrift + result.verdictLines, result.journalSummary,
+                    // C-01：漂移处方覆盖（update-data 是 restore/patch 的前置）
+                    "wxkeep update-data")
+        }
+        return result
     }
 
 

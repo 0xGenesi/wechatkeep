@@ -38,13 +38,46 @@ struct ConfigLocalTests {
         ]}]
         """
         try local.write(to: dir.appendingPathComponent("config.local.json"), atomically: true, encoding: .utf8)
+        // 146 轮 P1-2 后：本地条目只在**隐式**装载时并入（explicit --config
+        // = 完全使用那份文件）。cwd 指向该目录即隐式命中（DEBUG 下无清单
+        // dev copy 走 legacy 提示放行）。
         let config = try Config.load(
-            explicit: dir.appendingPathComponent("config.json").path,
+            explicit: nil, cwd: dir.path,
             localOverride: dir.appendingPathComponent("config.local.json"))
         #expect(config.entry(build: "270099") != nil, "本地新构建已并入")
         let v = config.entry(build: "269602")
         #expect(v?.targets.first?.entries.count == 2, "同构建位点去重合并（原1+新1）")
         #expect(config.entry(build: "270099")?.targets.first?.entries.count == 1)
+    }
+
+    /// 146 轮 P1-2 回归锁：explicit --config 时 config.local.json 不并入——
+    /// 显式指定 = 完全使用那份文件，隐式混入第二数据源是意外来源。
+    @Test func localEntriesNotMergedWhenExplicit() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wxkeep-local-exp-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let signed = """
+        [{"version":"269602","targets":[
+          {"identifier":"revoke","entries":[
+            {"arch":"x86_64","addr":"100","expected":"AAAA","asm":"BBBB"}
+          ]}
+        ]}]
+        """
+        try signed.write(to: dir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+        let local = """
+        [{"version":"270099","targets":[
+          {"identifier":"revoke","entries":[
+            {"arch":"x86_64","addr":"200","expected":"CCDD","asm":"EEFF"}
+          ]}
+        ]}]
+        """
+        try local.write(to: dir.appendingPathComponent("config.local.json"), atomically: true, encoding: .utf8)
+        let config = try Config.load(
+            explicit: dir.appendingPathComponent("config.json").path,
+            localOverride: dir.appendingPathComponent("config.local.json"))
+        #expect(config.entry(build: "270099") == nil, "显式 --config 不得并入 local 条目")
+        #expect(config.versions.count == 1)
     }
 
     @Test func malformedLocalFileIsRejected() throws {
@@ -54,9 +87,10 @@ struct ConfigLocalTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         try "[]".write(to: dir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
         try "{broken".write(to: dir.appendingPathComponent("config.local.json"), atomically: true, encoding: .utf8)
+        // 146 轮 P1-2 后 local 并入走隐式装载路径（显式不并入 → 不读 local）
         #expect(throws: (any Error).self) {
             _ = try Config.load(
-                explicit: dir.appendingPathComponent("config.json").path,
+                explicit: nil, cwd: dir.path,
                 localOverride: dir.appendingPathComponent("config.local.json"))
         }
     }

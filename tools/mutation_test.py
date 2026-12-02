@@ -22,6 +22,8 @@ import subprocess
 import sys
 import os
 import json
+import shutil
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -70,8 +72,8 @@ MUTATIONS = [
     # summary 在该失败路径的唯一标记源——restoreTargets 内层保守记账只落
     # 其局部 summary，throw 即弃）。
     ("M08", "Sources/wxkeep/Engine.swift",
-     "                        partialWrite: { relative in\n                            summary.wroteAnything = true",
-     "                        partialWrite: { relative in\n                            summary.wroteAnything = false",
+     "                            partialWrite: { relative in\n                                summary.wroteAnything = true",
+     "                            partialWrite: { relative in\n                                summary.wroteAnything = false",
      "变体切换还原写入不计入重签决策（undo 臂中断→恢复重签被跳过=必崩态）"),
     ("M09", "Sources/wxkeep/Engine.swift",
      'if target.identifier == "revoke-keeptip2" {\n                continue',
@@ -149,9 +151,9 @@ MUTATIONS = [
      '            return "mixed"',
      "doctor 聚合把 unknown 误报成 mixed（㊳ 缺陷复活）"),
     ("M20", "Sources/wxkeep/Engine.swift",
-     '            let variantID = variant == "keeptip" ? "revoke-keeptip" : "revoke"\n            let otherID = variant == "silent" ? "revoke-keeptip" : "revoke"',
-     '            let variantID = "revoke"\n            let otherID = variant == "silent" ? "revoke-keeptip" : "revoke"',
-     "变体切换还原错目标（keeptip 切换不再还原 silent）"),
+     '            let variantID = effVariant == "keeptip" ? "revoke-keeptip" : "revoke"\n            let otherID = effVariant == "silent" ? "revoke-keeptip" : "revoke"',
+     '            let variantID = "revoke"\n            let otherID = effVariant == "silent" ? "revoke-keeptip" : "revoke"',
+     "变体切换还原错目标（keeptip 切换不再还原 silent）；146 轮随锚：WIP E1 生效变体归一 variant→effVariant"),
     # —— 123 轮新门（SOP：新增安全防线补变异行）——
     ("M21", "Sources/wxkeep/WxkeepCLI.swift",
      "        if error is Engine.PartialWriteFailure { return false }",
@@ -368,8 +370,9 @@ def main():
                 except FileNotFoundError:
                     pass
             continue
-        scratch = f"/tmp/mut-scratch-{mid}"
-        subprocess.run(["rm", "-rf", scratch], capture_output=True)
+        # 146 轮 T-24：/tmp/mut-scratch-<mid> 可预测名（同 mid 固定路径，
+        # 可被预置/竞写）→ mkdtemp 随机名；每次变异天然全新 scratch。
+        scratch = tempfile.mkdtemp(prefix=f"mut-scratch-{mid}-")
         try:
             wedge = False
             for attempt in range(5):
@@ -408,7 +411,7 @@ def main():
                 # 立即中止（后续变异会在带变异树上跑=数据全失真）。
                 print(f"⚠️⚠️ [{mid}] 还原失败（{rerr}）——变异态恐在盘！"
                       f"哨兵保留；人工 `git diff` 核对修复后重跑。")
-            subprocess.run(["rm", "-rf", scratch], capture_output=True)
+            shutil.rmtree(scratch, ignore_errors=True)   # 146 轮 T-24 配套
             if not reverted:
                 sys.exit(3)
     total = [r for r in results if r[2] not in ("SKIP", "WEDGE")]

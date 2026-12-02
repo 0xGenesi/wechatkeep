@@ -34,6 +34,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -290,8 +291,8 @@ def main():
              f"app={args.app} build={build} variant={args.variant} "
              f"resign={args.resign}"]
 
-    work = f"/tmp/l13-bundle-{int(time.time())}"
-    os.makedirs(work)
+    # 146 轮 T-24：/tmp/l13-bundle-<epoch> 可预测名 → mkdtemp 随机名。
+    work = tempfile.mkdtemp(prefix="l13-bundle-")
     copy = os.path.join(work, "WeChat.app")
     print(f"1. clonefile 副本 → {copy}")
     r = sh(["cp", "-cR", args.app, copy])

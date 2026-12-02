@@ -60,12 +60,16 @@ func workerDiagDec(_ v: Int32, into p: UnsafeMutablePointer<UInt8>, from i: Int)
     return i
 }
 
+/// 146 轮 I-6：129/131 双义拆分的分支旗标（信号 handler 上下文，只写一次）。
+nonisolated(unsafe) var jitFaultWasDenied = false
+
 let workerJITFaultHandler: @convention(c) (Int32, UnsafeMutablePointer<siginfo_t>?, UnsafeMutableRawPointer?) -> Void = { sig, info, _ in
     let addr = info.map { UInt(bitPattern: $0.pointee.si_addr) } ?? 0
     if addr >= workerJITRegionAddr, addr < workerJITRegionAddr + UInt(max(workerJITRegionSize, 0)) {
         let page = addr & ~UInt(0x3FFF)   // 16K 页对齐
         if mprotect(UnsafeMutableRawPointer(bitPattern: page)!, 0x4000,
                     PROT_READ | PROT_WRITE | PROT_EXEC) == 0 { return }   // 重试故障指令
+        jitFaultWasDenied = true
         workerDiagBuf.withUnsafeMutableBufferPointer { b in
             guard let p = b.baseAddress else { return }
             var i = 0
@@ -94,7 +98,11 @@ let workerJITFaultHandler: @convention(c) (Int32, UnsafeMutablePointer<siginfo_t
             _ = write(2, p, i)
         }
     }
-    _exit(129)
+    // 146 轮 I-6：退出码拆双义——JIT mprotect 拒绝 = 环境受限（129，良性面），
+    // JIT 区外的未建模信号 = 真崩溃形态（131；此前同走 129 被父进程一律判
+    // environmentBlocked，x64 上把真崩溃误报成「环境受限」）。诊断行（上面
+    // 已写 stderr）两侧都在，排障线索不丢。
+    _exit(jitFaultWasDenied ? 129 : 131)
 }
 #endif
 
@@ -305,7 +313,8 @@ enum Verifier {
         switch status {
         case 0: return nil
         case 126: return .environmentBlocked
-        case 129: return .environmentBlocked   // SIGBUS/SIGSEGV 捕获后的干净退出（诊断信息走 stderr 透传）
+        case 129: return .environmentBlocked   // JIT mprotect 拒绝（环境受限；诊断走 stderr 透传）
+        case 131: return .workerCrashed(signal: 131)   // 146 I-6：JIT 区外未建模信号 = 真崩溃（诊断行在 stderr）
         case 137: return .environmentBlocked   // shell 包装拓扑防御位（128+SIGKILL）
         case 2: return .specRejected("malformed worker arguments")
         case 3: return .specRejected("probe target VA out of the mapped image's bounds")
@@ -415,7 +424,7 @@ enum Verifier {
         let stubsJSON = jsonString(spec.stubs) ?? "{}"
         let zerosJSON = jsonString(spec.zeroRegions) ?? "[]"
         let probesJSON = jsonString(spec.probes) ?? "[]"
-        let exe = executable ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        let exe = executable ?? URL(fileURLWithPath: ExecutablePath.current())
         let result = Shell.run(exe.path, [
             "__verify-worker", thin.path, String(targetVA, radix: 16),
             stubsJSON, zerosJSON, probesJSON,

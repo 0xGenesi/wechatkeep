@@ -37,7 +37,13 @@ import urllib.request
 CDN_URL_FMT = ("https://dldir1v6.qq.com/weixin/Universal/Mac/"
                "xWeChatMac_universal_{dotted}_{build}.dmg")
 PROBE_AHEAD = 8        # 超过线内最高点再向前探的构建数（day-0 早发现）
-PROBE_CAP = 96         # 单轮探测请求封顶（X-搜索 ≤49 + 候选扫描）
+# 146 轮 T-21：X-搜索前向窗上界 +64 不够（145 轮已修两处盲区，本处硬编码
+# 残留——zsbai 长滞后于 CDN 归档时 X 落在 +64 之外即整段漏定）。统一到
+# known+512，--x-window=N 可调（上限 2048）；PROBE_CAP 随窗扩容。
+X_WINDOW_DEFAULT = 512
+X_WINDOW_MAX = 2048
+PROBE_BACK = 16        # 反向窗：CDN-probe 先行入库、zsbai 滞后态的 X 位置
+PROBE_CAP = 560        # 单轮探测请求封顶（X-搜索 ≤512+1+16=529 + 候选扫描）
 
 
 def dest_version(body: str):
@@ -138,14 +144,15 @@ class Prober:
         return self.budget <= 0 or self.netfail >= 3
 
 
-def find_newest_build(prober, fam, maxN, known):
+def find_newest_build(prober, fam, maxN, known, window=X_WINDOW_DEFAULT):
     """X-搜索：最新 tag 的真实构建号。稳态（zsbai 最新 = known）首个候选
-    即命中；zsbai 领先（新 release 未入库，66 轮实测 33 个）在 known+1..+64；
-    CDN-probe 先行入库后的滞后态在 known-1..-16。找不到 → None（诚实跳过）。
+    即命中；zsbai 领先（新 release 未入库，66 轮实测 33 个）在 known+1 起
+    的前向窗（146 轮 T-21：64→512，--x-window 可调）；CDN-probe 先行入库
+    后的滞后态在 known-1..-16。找不到 → None（诚实跳过）。
     """
     find_newest_build.last_prober = prober
-    order = [known] + list(range(known + 1, known + 65)) \
-        + list(range(known - 1, known - 17, -1))
+    order = [known] + list(range(known + 1, known + window + 1)) \
+        + list(range(known - 1, known - PROBE_BACK - 1, -1))
     for b in order:
         if prober.dead:
             return None
@@ -157,11 +164,20 @@ def find_newest_build(prober, fam, maxN, known):
 find_newest_build.last_prober = None   # 145 P3：截断可诊断性（dead 状态外露）
 
 
-def cdn_probe(known, releases, seen):
+def window_tags(releases):
+    """146 轮 T-20：窗口内 zsbai 已归档的 tag 名集合（去 v 前缀）——探测
+    候选的 dotted 串与之同名的 release 已有自己的输出行（数字行或 `?` 行），
+    探测行不再重复产出（双处理防护的脚本侧半边；流水线侧另有
+    processed_builds 权威账本兜底）。"""
+    return {(rel.get("tag_name") or "").strip().lstrip("vV") for rel in releases}
+
+
+def cdn_probe(known, releases, seen, x_window=X_WINDOW_DEFAULT):
     """CDN 线性探测主入口：返回 [(build, cdn_url, dotted_tag)]。
     路径①数字锚点优先（精确线信息）；否则路径②tag 定线 + X-搜索。"""
     prober = Prober()
     find_newest_build.last_prober = prober   # 145 P3：dead 状态外露供截断诊断
+    tagged = window_tags(releases)
 
     line = infer_line(releases)     # 路径①：老格式数字锚点
     if line is not None:
@@ -172,6 +188,10 @@ def cdn_probe(known, releases, seen):
             if prober.dead or build in seen:
                 continue
             dotted = f"{fam}.{build - base}"
+            # 146 轮 T-20：窗口内已有同名 tag 的 dotted 不再探测（该 release
+            # 由自己的行处理——路径②的 n-in-ns 排除在此的泛化形态）
+            if dotted in tagged:
+                continue
             if prober.exists(CDN_URL_FMT.format(dotted=dotted, build=build)):
                 found.append((build, CDN_URL_FMT.format(dotted=dotted, build=build),
                               dotted))
@@ -181,7 +201,7 @@ def cdn_probe(known, releases, seen):
     if tl is None:
         return [], None
     fam, ns, maxN = tl
-    x = find_newest_build(prober, fam, maxN, known)
+    x = find_newest_build(prober, fam, maxN, known, x_window)
     if x is None:
         return [], f"线 {fam} 最新 tag {fam}.{maxN} 的构建号未能在 CDN 定位"
     base = x - maxN
@@ -193,6 +213,8 @@ def cdn_probe(known, releases, seen):
         if n in ns:
             continue   # 线内已归档 release：由「?」点分行挂载处理，防双重下载
         dotted = f"{fam}.{n}"
+        if dotted in tagged:   # 146 轮 T-20：跨线漂移防线（同上）
+            continue
         if prober.exists(CDN_URL_FMT.format(dotted=dotted, build=build)):
             found.append((build, CDN_URL_FMT.format(dotted=dotted, build=build),
                           dotted))
@@ -200,13 +222,26 @@ def cdn_probe(known, releases, seen):
 
 
 def main() -> int:
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    flags = {a for a in sys.argv[1:] if a.startswith("--")}
+    argv = sys.argv[1:]
+    args = [a for a in argv if not a.startswith("--")]
+    flags = {a.split("=", 1)[0] for a in argv if a.startswith("--")}
     # 145 轮 P3：无参裸 IndexError（traceback 而非 usage）——入参校验前置。
     if len(args) < 2:
-        print(__doc__ or "usage: watch_new_builds.py <releases.json> <config.json> [--cdn-probe]",
+        print(__doc__ or "usage: watch_new_builds.py <releases.json> <config.json> [--cdn-probe] [--x-window=N]",
               file=sys.stderr)
         return 2
+    # 146 轮 T-21：X-搜索前向窗配置化（缺省 512，上限 2048）。
+    x_window = X_WINDOW_DEFAULT
+    for a in argv:
+        if a.startswith("--x-window="):
+            try:
+                x_window = int(a.split("=", 1)[1])
+            except ValueError:
+                print("--x-window 须为整数（--x-window=N）", file=sys.stderr)
+                return 2
+            if not 1 <= x_window <= X_WINDOW_MAX:
+                print(f"--x-window 超界（1..{X_WINDOW_MAX}）", file=sys.stderr)
+                return 2
     releases_path, config_path = args[0], args[1]
     with open(config_path) as f:
         # 145 轮 P3：非数字 version（42530 等历史形态之外的手工条目）防御——
@@ -246,7 +281,7 @@ def main() -> int:
 
     probe_rows = []
     if "--cdn-probe" in flags:
-        found, note = cdn_probe(known, releases, seen)
+        found, note = cdn_probe(known, releases, seen, x_window)
         if note is None:
             print("cdn-probe: 无可用锚点（无 tag/数字 DestVersion），本轮跳过探测",
                   file=sys.stderr)

@@ -151,26 +151,143 @@ struct DbKeysStore: Codable, Equatable {
 }
 
 enum DbKeysFiles {
-    static var defaultStoreURL: URL {
-        if let p = ProcessInfo.processInfo.environment["WXKEEP_DBKEYS"] {
-            return URL(fileURLWithPath: p)
-        }
-        let cwdStore = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("var/dbkeys/keys.json")
-        if FileManager.default.fileExists(atPath: cwdStore.path) { return cwdStore }
-        return Config.userDataURL.appendingPathComponent("dbkeys.json")
+    /// 规范位——任意 cwd 都能找到的唯一权威位置。146 轮前解析顺序是
+    /// `$WXKEEP_DBKEYS → ./var/dbkeys/keys.json（当前目录）→ 用户数据目录`：
+    /// 密钥只存在于当初跑 capture 的那个工作目录下，换目录跑 check/audit/
+    /// recover 即全库 RED，还开出「重新 capture（最长 7 分钟）」的误导处方
+    /// （真机实测：仓库目录 36 绿 / 家目录 36 红，密钥一个没丢）。
+    static var canonicalStoreURL: URL {
+        Config.userDataURL.appendingPathComponent("dbkeys.json")
     }
 
-    static func loadStore(url: URL?) -> DbKeysStore {
-        let target = url ?? defaultStoreURL
+    /// 开发位：仅当规范位无库且该文件存在时参与——一次性迁入规范位后
+    /// 不再被选中（防双库漂移）。`$WXKEEP_DBKEYS` / `--keys` 不受影响。
+    static var cwdStoreURL: URL {
+        URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("var/dbkeys/keys.json")
+    }
+
+    struct Resolved: Equatable {
+        enum Origin: Equatable {
+            case explicit, environment      // 用户点名
+            case userData                   // 规范位在场
+            case adopted                    // 开发位 → 已迁入规范位
+            case cwdFallback                // 开发位命中但迁入失败（本次沿用）
+            case cwd                        // 开发位命中，待迁入（resolveStore 原始结果）
+            case none                       // 两处皆无：首次写入时在规范位创建
+        }
+        var url: URL
+        var origin: Origin
+        /// 给用户看的提示（迁入 / 并存 / 迁入失败）；空 = 无事发生
+        var notes: [String]
+    }
+
+    /// 解析顺序：`--keys` → `$WXKEEP_DBKEYS` → 规范位（存在即用）→ 开发位
+    /// （存在则标记待迁入）→ 规范位（尚无库）。纯判定不落盘——`userDataDir`
+    /// / `cwdPath` 参数化便测（cwd 在进程内不可改）。
+    static func resolveStore(
+        explicit: String?,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        userDataDir: URL = Config.userDataURL,
+        cwdPath: String = FileManager.default.currentDirectoryPath
+    ) -> Resolved {
+        let fm = FileManager.default
+        if let raw = PathUtil.expandTilde(explicit), !raw.isEmpty {
+            return Resolved(url: URL(fileURLWithPath: raw), origin: .explicit, notes: [])
+        }
+        if let raw = environment["WXKEEP_DBKEYS"], !raw.isEmpty {
+            return Resolved(url: URL(fileURLWithPath: PathUtil.expandTilde(raw)),
+                            origin: .environment, notes: [])
+        }
+        let canonical = userDataDir.appendingPathComponent("dbkeys.json")
+        let cwdStore = URL(fileURLWithPath: cwdPath).appendingPathComponent("var/dbkeys/keys.json")
+        let samePath = cwdStore.standardizedFileURL.path == canonical.standardizedFileURL.path
+        let cwdExists = !samePath && fm.fileExists(atPath: cwdStore.path)
+        if fm.fileExists(atPath: canonical.path) {
+            var notes: [String] = []
+            if cwdExists {
+                notes.append("ℹ︎ 当前目录另有密钥库 \(cwdStore.path) 未使用——用户数据目录优先；"
+                    + "确需它请加 --keys \"\(cwdStore.path)\"")
+            }
+            return Resolved(url: canonical, origin: .userData, notes: notes)
+        }
+        if cwdExists {
+            return Resolved(url: cwdStore, origin: .cwd, notes: [])
+        }
+        return Resolved(url: canonical, origin: .none, notes: [])
+    }
+
+    /// 开发位 → 规范位一次性迁入（0600；sudo 下把所有权交还真实用户——
+    /// root 属主文件会让此后所有非 sudo 写入 EACCES，142 轮 RuntimeConfig
+    /// 同规）。原文件保留不动（无损、可回退）。迁入失败不抛：降级为本次
+    /// 沿用开发位并告警——命令照常可用，用户知道换目录会找不到。
+    static func adopt(_ resolved: inout Resolved, userDataDir: URL = Config.userDataURL) {
+        precondition(resolved.origin == .cwd)
+        let canonical = userDataDir.appendingPathComponent("dbkeys.json")
+        do {
+            guard let data = try? Data(contentsOf: resolved.url) else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            try Config.ensureUserDataDir(userDataDir)
+            try SafeWrite.overwrite(data, to: canonical, permissions: 0o600)
+            RealUser.chownToRealUser(canonical)
+            resolved.notes.append("ℹ︎ 密钥库已从当前目录迁入用户数据目录：\(resolved.url.path) → "
+                + "\(canonical.path)（此后在任意目录运行都能找到密钥；原文件保留未动）")
+            resolved.url = canonical
+            resolved.origin = .adopted
+        } catch {
+            resolved.origin = .cwdFallback
+            resolved.notes.append("⚠️ 当前目录密钥库无法迁入用户数据目录（\(error.localizedDescription)）"
+                + "——本次沿用 \(resolved.url.path)；换目录运行将找不到密钥，可用 --keys 指定")
+        }
+    }
+
+    /// 命令侧统一入口：解析 +（开发位命中时）迁入 + 载入。`printNotes`
+    /// 为 false 时提示留在 `resolved.notes` 由调用方自行出口（recover
+    /// --stdout 把原文直吐 stdout，不得掺提示行）。
+    static func openStore(explicit keys: String?, printNotes: Bool = true) -> (resolved: Resolved, store: DbKeysStore) {
+        var resolved = resolveStore(explicit: keys)
+        if resolved.origin == .cwd { adopt(&resolved) }
+        if printNotes { for note in resolved.notes { print(note) } }
+        return (resolved, loadStore(at: resolved.url))
+    }
+
+    /// 验钥失败处方分层（146 轮）：空库（从未捕获 / 找错库）与库有钥但验
+    /// 不过（密钥轮换）此前同一句「密钥缺失/失效…重新 capture」——前者在
+    /// 「换目录找错库」场景下纯属误导。处方永远带上所用库路径与条目数。
+    static func missingKeyPrescription(storeURL: URL, store: DbKeysStore, red: Int) -> String {
+        let inventory = "密钥库：\(storeURL.path)（secrets \(store.secrets.count) / 库钥 \(store.dbs.count)）"
+        if store.secrets.isEmpty && store.dbs.isEmpty {
+            return "\(inventory) 为空——本机尚无密钥记录：运行 `wxkeep dbkeys capture` 捕获"
+                + "（需微信已 `wxkeep patch` 并重新扫码登录，最长等 7 分钟）"
+        }
+        return "\(red) 库验钥失败——\(inventory)；密钥缺失或已轮换（微信重新登录/升级会重新加密库）："
+            + "运行 `wxkeep dbkeys capture` 重新捕获（最长等 7 分钟）"
+    }
+
+    /// audit/recover 的单库缺钥报错（同款分层；`--stdout` 流之外出口）。
+    static func unavailableKeyMessage(db: String, account: String, storeURL: URL, store: DbKeysStore) -> String {
+        let inventory = "密钥库：\(storeURL.path)（secrets \(store.secrets.count) / 库钥 \(store.dbs.count)）"
+        let state = store.secrets.isEmpty && store.dbs.isEmpty
+            ? "密钥库为空（本机尚无密钥记录）" : "该库密钥缺失或已轮换"
+        return "密钥不可用：\(db)（账号 \(account.isEmpty ? "-" : account)）——\(state)；\(inventory)。"
+            + "先 `wxkeep dbkeys check` 看全貌，再 `wxkeep dbkeys capture`（重新）捕获"
+    }
+
+    static func loadStore(at target: URL) -> DbKeysStore {
         guard let data = try? Data(contentsOf: target),
               let store = try? JSONDecoder().decode(DbKeysStore.self, from: data)
         else { return DbKeysStore() }
         return store
     }
 
+    /// 兼容入口：显式路径直读；nil 走统一解析（不打印提示）。
+    static func loadStore(url: URL?) -> DbKeysStore {
+        url.map(loadStore(at:)) ?? openStore(explicit: nil, printNotes: false).store
+    }
+
     static func saveStore(_ store: DbKeysStore, url: URL?) throws {
-        let target = url ?? defaultStoreURL
+        let target = url ?? resolveStore(explicit: nil).url
         try FileManager.default.createDirectory(
             at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         let enc = JSONEncoder()
@@ -303,23 +420,31 @@ extension Wxkeep {
             static let configuration = CommandConfiguration(
                 abstract: "对全部加密库逐个跑页 HMAC 验证（绿=钥仍有效）")
 
-            @Option(name: .long, help: "密钥库路径（默认 $WXKEEP_DBKEYS → ./var/dbkeys/keys.json → 用户数据目录）")
+            @Option(name: .long, help: "密钥库路径（默认 $WXKEEP_DBKEYS → 用户数据目录 dbkeys.json → ./var/dbkeys/keys.json 仅当前者不存在时，一次性迁入后不再使用）")
             var keys: String?
 
             mutating func run() throws {
-                let storeURL = PathUtil.expandTilde(keys).map { URL(fileURLWithPath: $0) }
-                var store = DbKeysFiles.loadStore(url: storeURL)
+                // 146 轮：密钥库走统一解析（规范位优先 + 开发位一次性迁入），
+                // 所用库路径打到首行——「换目录全红」的排障不再靠猜。
+                let (resolved, loaded) = DbKeysFiles.openStore(explicit: keys)
+                var store = loaded
+                let storeURL = resolved.url
+                print("密钥库: \(storeURL.path)")
                 let accounts = WeChatDBFinder.accounts()
                 guard !accounts.isEmpty else { throw ValidationError("未找到 xwechat_files 账号目录") }
                 var green = 0, plain = 0, changed = false
                 var red: [String] = []
+                var unreadable = 0   // 146 轮 I-10：page1 读失败不再静默蒸发
                 for account in accounts {
                     // 145 轮：逐账号进度预告（每库每 secret 一次 256,000 轮
                     // PBKDF2-SHA512，secrets 多的存量机器可静默数分钟——
                     // recover 逐库打印同款先例）。
                     print("· 检查账号 \(account) …")
                     for url in WeChatDBFinder.encryptedDBs(account: account, live: true) {
-                        guard let page = WeChatDBFinder.page1(of: url) else { continue }
+                        guard let page = WeChatDBFinder.page1(of: url) else {
+                            unreadable += 1
+                            continue
+                        }
                         if WeChatDBFinder.isPlain(page) { plain += 1; continue }
                         let salt = SQLCipherGeometry.saltOfPage1(page: page)
                         // 111 轮多账号修复：check 与 audit/recover 同口径（keyFor
@@ -338,10 +463,15 @@ extension Wxkeep {
                 }
                 if changed { try DbKeysFiles.saveStore(store, url: storeURL) }
                 print("green=\(green) plain=\(plain) red=\(red.count)\(changed ? "（派生钥已晋升入库）" : "")")
+                if unreadable > 0 {
+                    // 146 轮 I-10：读失败库不再静默蒸发（green/red 统计面之外的
+                    // 盲区此前无任何线索——文件损坏/半截拷贝是常见态）。
+                    print("ℹ︎ \(unreadable) 库 page1 不可读——已跳过，不进 green/red 统计"
+                          + "（核对文件完整性：ls -l 与原始 dmg 比对）")
+                }
                 for path in red.prefix(10) { print("  RED \(path)") }
                 if !red.isEmpty {
-                    print("密钥缺失/失效——运行 `wxkeep dbkeys capture` 重新捕获"
-                        + "（需微信已 `wxkeep patch` 并重新扫码登录，最长等 7 分钟）")
+                    print(DbKeysFiles.missingKeyPrescription(storeURL: storeURL, store: store, red: red.count))
                 }
                 if !red.isEmpty { throw ExitCode(1) }
             }
@@ -364,7 +494,8 @@ extension Wxkeep {
                     throw ValidationError("未找到 \(wechatExe)")
                 }
                 guard Self.entitleHasGetTaskAllow(exe: wechatExe) else {
-                    throw ValidationError("微信二进制无 get-task-allow：先 `wxkeep patch`（重签带该 entitlement）再 capture")
+                    throw ValidationError("微信二进制无 get-task-allow：先 `wxkeep patch` 重签注入"
+                        + "（0.2.20 起随包注入该键；旧 CLI 请先升级），随后重新扫码登录微信，再跑本命令")
                 }
                 // 宿主原生架构门（136 轮评审 P3）：lldb 脚本锚 arm64 寄存器
                 //（x1..x6 + `$x6 > 32000` 轮数条件）——Intel 宿主上被调试的
@@ -377,7 +508,10 @@ extension Wxkeep {
                     throw ValidationError("dbkeys capture 的 lldb 断点脚本锚 arm64 寄存器，"
                         + "本机原生架构是 x86_64——当前不支持；请在 Apple Silicon 机器上运行。")
                 }
-                let storeURL = PathUtil.expandTilde(keys).map { URL(fileURLWithPath: $0) }
+                // 146 轮：密钥库统一解析（规范位优先；开发位命中即迁入——
+                // capture 的成果此后在任意目录可用）。提示留到流程末尾打印。
+                let resolvedStore = DbKeysFiles.openStore(explicit: keys, printNotes: false).resolved
+                let storeURL = resolvedStore.url
                 let hitsPath = NSTemporaryDirectory() + "wxkeep-pbkdf-hits.jsonl"
                 try? FileManager.default.removeItem(atPath: hitsPath)
                 // 124 轮体检 P2 修：hits 文件含 PBKDF 主密钥明文（= 全部聊天库
@@ -438,14 +572,17 @@ extension Wxkeep {
                     throw ExitCode(1)
                 }
                 print("· 捕获 KDF 调用 \(hits.count) 次（开库级 \(opens.count)）")
-                var store = DbKeysFiles.loadStore(url: storeURL)
+                var store = DbKeysFiles.loadStore(at: storeURL)
                 var secrets = Set(store.secrets)
                 for h in opens where !h.pw.isEmpty { secrets.insert(h.pw) }
                 store.secrets = secrets.sorted()
-                var green = 0, red = 0
+                var green = 0, red = 0, unreadable = 0
                 for account in WeChatDBFinder.accounts() {
                     for url in WeChatDBFinder.encryptedDBs(account: account, live: true) {
-                        guard let page = WeChatDBFinder.page1(of: url), !WeChatDBFinder.isPlain(page) else { continue }
+                        guard let page = WeChatDBFinder.page1(of: url), !WeChatDBFinder.isPlain(page) else {
+                            unreadable += 1
+                            continue
+                        }
                         // 145 轮 P3：补 account 限位（111 轮多账号修复的漏网
                         // 调用点）——裸名键跨账号互相覆写（A/B 两个 message_0.db
                         // 交替 promote，限位验页不过 → keyFor 重派生 → 覆盖），
@@ -461,7 +598,11 @@ extension Wxkeep {
                     }
                 }
                 try DbKeysFiles.saveStore(store, url: storeURL)
-                print("· 派生验证 green=\(green) red=\(red)；密钥库已更新：\((storeURL ?? DbKeysFiles.defaultStoreURL).path)")
+                if unreadable > 0 {
+                    print("ℹ︎ \(unreadable) 库 page1 不可读——跳过（不进 green/red 统计）")
+                }
+                print("· 派生验证 green=\(green) red=\(red)；密钥库已更新：\(storeURL.path)")
+                for note in resolvedStore.notes { print("· \(note)") }
                 print("· 注意：微信现由 lldb 托管；要回归常态请正常重启微信一次")
                 if green == 0 { throw ExitCode(1) }
             }
@@ -529,7 +670,7 @@ extension Wxkeep {
             var latest: Int = 0
             @Option(name: .long, help: "sqlcipher 可执行路径（默认 brew/PATH 探测）")
             var sqlcipher: String?
-            @Option(name: .long, help: "密钥库路径（默认 $WXKEEP_DBKEYS → ./var/dbkeys/keys.json → 用户数据目录）")
+            @Option(name: .long, help: "密钥库路径（默认 $WXKEEP_DBKEYS → 用户数据目录 dbkeys.json → ./var/dbkeys/keys.json 仅当前者不存在时，一次性迁入后不再使用）")
             var keys: String?
             @Flag(name: .long, help: "跳过灰条分类（zstd 缺席时自动退化）")
             var noClassify = false
@@ -538,8 +679,9 @@ extension Wxkeep {
                 guard let exe = Self.resolveSQLCipher(explicit: sqlcipher) else {
                     throw ValidationError("未找到 sqlcipher（brew install sqlcipher 或 --sqlcipher 指定）")
                 }
-                let store = DbKeysFiles.loadStore(
-                    url: PathUtil.expandTilde(keys).map { URL(fileURLWithPath: $0) })
+                // 146 轮：密钥库统一解析（规范位优先 + 开发位一次性迁入）。
+                let (resolvedStore, loadedStore) = DbKeysFiles.openStore(explicit: keys)
+                let store = loadedStore
                 let sinceTS = try Self.parseTimestamp(since)
                 // 门可判性前置拒（136 轮评审 P2）：--since 的判据是 [other]
                 // 分类计数，--no-classify 关闭分类 = 无证据可判。此前空 rows
@@ -554,6 +696,7 @@ extension Wxkeep {
                 var total: [RevokeTipClassifier.Form: Int] = [:]
                 var unknownForm = 0
                 var plainDBs = 0
+                var unreadableDBs = 0   // 146 轮 I-10：整库证据缺失进 --since 门可判性
                 var rows: [(ts: Int, chat: String, db: String, form: RevokeTipClassifier.Form)] = []
                 let accounts = WeChatDBFinder.accounts()
                 guard !accounts.isEmpty else { throw ValidationError("未找到 xwechat_files 账号目录") }
@@ -565,13 +708,18 @@ extension Wxkeep {
                                 && !n.contains("biz") && !n.contains("resource")
                         }
                     for db in dbs {
-                        guard let page = WeChatDBFinder.page1(of: db) else { continue }
+                        guard let page = WeChatDBFinder.page1(of: db) else {
+                            unreadableDBs += 1
+                            continue
+                        }
                         // 明文库披露（136 轮评审 P3，check 有 plain 计数/audit 无
                         // 的口径不一致收口）：不进统计但如实报数。
                         if WeChatDBFinder.isPlain(page) { plainDBs += 1; continue }
                         let salt = SQLCipherGeometry.saltOfPage1(page: page)
                         guard let key = store.keyFor(basename: db.lastPathComponent, account: account, salt: salt, page: page) else {
-                            throw ValidationError("密钥不可用：\(db.lastPathComponent) — 先 `wxkeep dbkeys check` / `capture`")
+                            throw ValidationError(DbKeysFiles.unavailableKeyMessage(
+                                db: db.lastPathComponent, account: account,
+                                storeURL: resolvedStore.url, store: store))
                         }
                         let tables = try Self.listMsgTables(db: db, exe: exe, key: key)
                         let names = try Self.nameMap(db: db, exe: exe, key: key)
@@ -605,6 +753,10 @@ extension Wxkeep {
                 if plainDBs > 0 {
                     print("ℹ︎ 明文库跳过 \(plainDBs) 库——其灰条不在上述统计与 --since 门内（check 的 plain 计数同口径）")
                 }
+                if unreadableDBs > 0 {
+                    print("ℹ︎ \(unreadableDBs) 库 page1 不可读——已跳过（文件损坏/半截拷贝形态）；"
+                          + "这些库的灰条不在统计与 --since 门内")
+                }
                 // 111 轮修：--latest 负值会让 prefix/suffix 触发 _precondition 崩溃——
                 // 夹到 ≥0（负语义上等价于 0：不导出）
                 for row in rows.sorted(by: { $0.ts > $1.ts }).prefix(max(latest, 0)) {
@@ -620,10 +772,19 @@ extension Wxkeep {
                     // 证据缺失（zstd 缺席机器上 4.x 灰条体全解不开）——fail==0
                     // 不构成「无他撤灰条」的证据，拒打 PASS（此前 vacuous 绿）。
                     let classifiedTotal = total.values.reduce(0, +)
-                    guard Self.gateAdmissible(classifiedTotal: classifiedTotal, unknownForm: unknownForm) else {
-                        print("--since \(since!) 门不可判：\(unknownForm) 条灰条全部未分类"
-                              + "（zstd \(Zstd.available ? "在场但" : "缺席，")无一可解）——"
-                              + "无分类证据即无 PASS 可言；装齐 zstd 后重跑")
+                    guard Self.gateAdmissible(classifiedTotal: classifiedTotal, unknownForm: unknownForm,
+                                              unreadableDBs: unreadableDBs) else {
+                        if unreadableDBs > 0 {
+                            // 146 轮 I-10 同门：整库读失败 = 该库窗口内证据整体缺失
+                            //（灰条可能存在但数不到）——与「全部未分类」同级的
+                            // vacuous 绿防线。
+                            print("--since \(since!) 门不可判：\(unreadableDBs) 库 page1 不可读，"
+                                  + "其窗口内灰条证据整体缺失——修复文件完整性后重跑")
+                        } else {
+                            print("--since \(since!) 门不可判：\(unknownForm) 条灰条全部未分类"
+                                  + "（zstd \(Zstd.available ? "在场但" : "缺席，")无一可解）——"
+                                  + "无分类证据即无 PASS 可言；装齐 zstd 后重跑")
+                        }
                         throw ExitCode(1)
                     }
                     let g = Self.gateCounts(rows: rows, since: sinceTS)
@@ -660,9 +821,12 @@ extension Wxkeep {
             /// 或库里压根没有灰条（unknownForm==0）时才是证据。零已分类 +
             /// 有未分类 = 全量证据缺失（zstd 缺席机器上 4.x 灰条体全解不开）
             /// ——此前空 rows 恒打「数据面 PASS」+ exit 0，机器门被 vacuous
-            /// 绿骗过。纯函数供回归测试钉死三分支。
-            static func gateAdmissible(classifiedTotal: Int, unknownForm: Int) -> Bool {
-                classifiedTotal > 0 || unknownForm == 0
+            /// 绿骗过。146 轮 I-10 补库级维度：page1 读失败的库其窗口证据
+            /// 整体缺失（guard-continue 静默蒸发），同样不可判。纯函数供
+            /// 回归测试钉死分支。
+            static func gateAdmissible(classifiedTotal: Int, unknownForm: Int,
+                                       unreadableDBs: Int = 0) -> Bool {
+                (classifiedTotal > 0 || unknownForm == 0) && unreadableDBs == 0
             }
 
             static func resolveSQLCipher(explicit: String?) -> String? {

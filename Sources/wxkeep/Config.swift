@@ -85,6 +85,13 @@ struct Config {
         /// 145 轮 P2：userData 安装位清单缺失（合法形态不存在——update-data
         /// 四件套必同装）。独立成案给处方，不落 malformed 病句。
         case manifestMissing(String)
+        /// 146 轮 P0：隐式候选落在非正当位置（非 userData 规范位、非 exe 侧）
+        /// 且无清单——cwd/cwd 祖先等用户可写目录的字节本可以驱动特权/常规
+        /// 补丁写（Ed25519 门被「无清单即 legacy 放行」旁路）。RELEASE 恒拒。
+        case untrustedImplicit(String)
+        /// 146 轮 P1-2：sudo 语境拒绝并入 config.local.json（无签名、用户
+        /// 可写——root 定点写不被未签名输入驱动）。
+        case localRefusedUnderSudo(String)
 
         var description: String {
             switch self {
@@ -103,6 +110,13 @@ struct Config {
             case .refusedSudoCwd(let path):
                 "sudo 下拒绝隐式使用工作目录的 config.json（信任域原因）：\(path)。"
                 + "加 `--config <path>` 显式指定后重试（如仓库根目录的 config.json）。"
+            case .untrustedImplicit(let path):
+                "隐式发现的 config.json 缺少签名清单，且不在正当位置（userData 安装位 / 可执行文件随包目录）：\(path)。"
+                + "工作目录里的未签名数据可驱动补丁写入——拒绝装载。运行 `wxkeep update-data` 安装签名数据包，"
+                + "或加 `--config <path>` 显式指定后重试。"
+            case .localRefusedUnderSudo(let path):
+                "sudo 下拒绝并入 config.local.json（无签名、用户可写——特权定点写不被未签名输入驱动）：\(path)。"
+                + "非 sudo 运行（WeChat.app 通常用户自有可写），或接受仅用显式 --config 指定的目录。"
             }
         }
     }
@@ -112,8 +126,11 @@ struct Config {
     /// Local-first resolution: explicit flag > ./config.json > next to the
     /// executable (resolving symlinks — brew's /usr/local/bin/wxkeep points
     /// into the Cellar) > walk up from it (max 8 levels).
+    /// `euid` 参数化便测（sudo 门不可在测试进程真成 root）；`exeChain`
+    /// 同（exe 侧分类与候选注入，nil = 按当前可执行文件解析）。
     static func load(explicit: String?, cwd: String = FileManager.default.currentDirectoryPath,
-                     localOverride: URL? = nil) throws -> Config {
+                     localOverride: URL? = nil, euid: UInt32 = geteuid(),
+                     exeChain: [URL]? = nil) throws -> Config {
         var candidates: [String] = []
         if let explicit {
             // 显式路径必须真实存在：拼错的 --config 静默回落到候选链 = 加载
@@ -124,37 +141,32 @@ struct Config {
             }
             candidates.append(expanded)
         }
+        let chain = exeChain ?? Self.exeSideChain()
         candidates.append(cwd + "/config.json")
         // update-data 的安装位（用户级、免 sudo）：优先于随包分发 的旧数据
         candidates.append(Self.userDataURL.appendingPathComponent("config.json").path)
         // Resolve the executable's symlink: brew's /usr/local/bin/wxkeep →
         // ../Cellar/wxkeep/<ver>/bin/wxkeep, where config.json is staged.
-        let exePath = URL(fileURLWithPath: CommandLine.arguments[0],
-                          relativeTo: nil).resolvingSymlinksInPath().path
-        let exeDir = URL(fileURLWithPath: exePath).deletingLastPathComponent()
-        var dir = exeDir
-        for _ in 0..<8 {
-            candidates.append(dir.appendingPathComponent("config.json").path)
-            dir.deleteLastPathComponent()
-        }
+        candidates.append(contentsOf: chain.map { $0.appendingPathComponent("config.json").path })
         guard let path = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
             throw LoadError.notFound(searched: candidates)
         }
-        // 供应链门（sudo 面）：root 语境下隐式命中 **字面 cwd 候选** 的
-        // config = 特权写的字节与 expected 基准可被工作目录内容供给——恰是
-        // Ed25519 清单要防的攻击面。root 下要求显式 --config（清单校验仍按
-        // 显式规则走）。144 轮修正：判定从「前缀匹配」收窄到「字面 cwd 候选」
-        // ——用户从 ~ 跑 sudo 时，update-data 装到 userData 的正规 config
-        //（~/Library/Application Support/wxkeep/）路径同样带 ~ 前缀，前缀
-        // 匹配把它误杀（该 config 有 manifest 护航且由 update-data 安装，
-        // 是正当信任域；下一行的清单门对它照常生效）。
-        if explicit == nil, geteuid() == 0,
-           sudoCwdRefusal(configPath: path, cwd: cwd) {
+        // 候选位置分类（146 轮 P0 信任规则的基准）：userData 规范位 /
+        // exe 侧（brew Cellar 布局随包四件套）/ 其余（cwd、cwd 祖先——
+        // PATH 调用误解析的历史形态，及其它一切用户可写目录）。
+        let source = implicitSource(
+            of: path, cwd: cwd, exeChain: chain,
+            canonicalPath: Self.userDataURL.appendingPathComponent("config.json").path)
+        // 供应链门（sudo 面）：root 语境下隐式候选只允许正当位置——字面
+        // cwd 与 cwd 祖先等可写目录一概拒载（144 轮「字面 cwd 收窄」的完全
+        // 形态：146 P0 A-1 证明祖先候选可绕过字面比对，此处按位置分类判）。
+        // userData/exe 侧候选不在此列（下一行的清单门对它们照常生效）。
+        if explicit == nil, euid == 0, source == .other {
             throw LoadError.refusedSudoCwd(path)
         }
 
         // 供应链门：隐式发现的 config（非用户显式指定）做发布清单校验。
-        // 清单缺失 = 旧分发（提示但不阻塞）；清单存在且校验不过 = 数据被改动，拒载。
+        // 清单缺失 = 旧分发；清单存在且校验不过 = 数据被改动，拒载。
         // 141 轮 P1-2：verifyCollecting 免竞窗——哈希与解码同一份内存字节
         //（「验盘上 A、再读换身 B」的毫秒窗换文件攻击面关死，Signatures/
         // UpdateData 同轮改道）。
@@ -163,19 +175,29 @@ struct Config {
             let dir = URL(fileURLWithPath: path).deletingLastPathComponent()
             switch Manifest.verifyCollecting(directory: dir) {
             case .legacy:
-                // 145 轮 P2：userData 安装位不存在合法 legacy 态——update-data
-                // 四件套必同装 manifest，清单缺失即「验前删签」（用户可写目录
-                // rm 两件即绕过 Ed25519 硬门）。exe 侧（Cellar root 属主）保留
-                // 旧分发提示不阻塞。
-                if path.hasPrefix(Config.userDataURL.path) {
+                // 146 轮 P0：合法的无清单 legacy 态只剩 DEBUG dev-copy。
+                // 145 轮已立 userData 硬拒（rm 两件绕 Ed25519）；本轮补齐
+                // 其余位置——cwd/cwd 祖先是攻击者可写目录，RELEASE 下无清单
+                // 即拒载（P0 X-1/D-1/A-1 三触发面同关）。brew 0.2.x 随包
+                // 四件套自带 manifest（Formula 可证），合法安装不受影响。
+                if source == .canonicalUserData {
                     throw LoadError.manifestMissing(path)
                 }
-                noteToStderr("note: no signed manifest next to \(path) — pre-v0.1.3 data or dev copy")
+                guard allowImplicitLegacyWithoutManifest else {
+                    throw LoadError.untrustedImplicit(path)
+                }
+                noteToStderr("note: no signed manifest next to \(path) — pre-v0.1.3 data or dev copy (DEBUG)")
             case .invalid(let reason):
                 throw LoadError.malformed("manifest check FAILED for \(path): \(reason). "
                     + "Refusing to load data that does not match its signed manifest.")
             case .verified(let files):
                 verifiedData = files["config.json"]
+                // 146 安装面：min_cli 时效提示（清单可声明随包数据要求的
+                // 最低 CLI 版本——brew CLI 落后于数据时给升级处方而非
+                // 「不识别字段」的裸报错）。
+                if let notice = Manifest.minCliNotice(collectedManifest: files["manifest.json"]) {
+                    noteToStderr("⚠️ \(notice)")
+                }
             }
         }
         let data: Data
@@ -194,24 +216,87 @@ struct Config {
             noteToStderr("⚠️ \(notice)")
         }
 
-    /// 本地定位条目（locate --append 产物）：与签名目录分文件、不走清单门——
+        // 本地定位条目（locate --append 产物）：与签名目录分文件、不走清单门——
         // 它们派生自用户自己的二进制，expected 门在 patch 时仍然校验真实字节。
-        // 本地定位文件固定在用户级数据目录：brew（Cellar root 目录）用户也可写
+        // 本地定位文件固定在用户级数据目录：brew（Cellar root 目录）用户也可写。
+        // 146 轮 P1-2 并入面收窄：
+        // - explicit --config 时**不并入**——显式指定 = 完全使用那份文件
+        //  （此前无条件并入 = 隐式混入第二数据源；在场时 stderr 点名提示）。
+        // - sudo 语境**拒载**——无签名、用户可写的输入不该驱动特权定点写
+        //  （expected 全通配即可任意写，见 ExpectedPattern 的全通配门）。
         let localURL = localOverride ?? Self.userDataURL.appendingPathComponent("config.local.json")
-        if FileManager.default.fileExists(atPath: localURL.path) {
-            do {
-                let ldata = try Data(contentsOf: localURL)
-                let local = try Config(data: ldata, origin: localURL.path)
-                config.merge(local: local)
-            } catch {
-                // 本地定位文件坏 ≠ 主目录坏：点名文件 + 给出修复动作（该文件
-                // 是 locate --append 的派生产物，可安全删除重建）。
-                throw LoadError.malformed(
-                    "config.local.json (\(localURL.path)) 损坏: \(error.localizedDescription). "
-                    + "修复：删除该文件后重跑 locate --append（或修正其 JSON）。")
+        let localExists = FileManager.default.fileExists(atPath: localURL.path)
+        if localExists {
+            if explicit != nil {
+                noteToStderr("note: --config 显式指定——config.local.json 不并入（\(localURL.path)）")
+            } else if euid == 0 {
+                throw LoadError.localRefusedUnderSudo(localURL.path)
+            } else {
+                do {
+                    let ldata = try Data(contentsOf: localURL)
+                    let local = try Config(data: ldata, origin: localURL.path)
+                    config.merge(local: local)
+                } catch {
+                    // 本地定位文件坏 ≠ 主目录坏：点名文件 + 给出修复动作（该文件
+                    // 是 locate --append 的派生产物，可安全删除重建）。
+                    throw LoadError.malformed(
+                        "config.local.json (\(localURL.path)) 损坏: \(error.localizedDescription). "
+                        + "修复：删除该文件后重跑 locate --append（或修正其 JSON）。")
+                }
             }
         }
         return config
+    }
+
+    // MARK: - 隐式候选信任规则（146 轮 P0）
+
+    /// 隐式候选无清单 legacy 的放行开关：DEBUG 构建默认 true（dev copy /
+    /// 本地实验照旧），RELEASE 恒 false（P0：一切隐式位置必须清单 verified）。
+    /// 测试缝：显式置 false 可在 DEBUG 下锁 RELEASE 行为。
+    nonisolated(unsafe) static var allowImplicitLegacyWithoutManifest: Bool = {
+        #if DEBUG
+        return true
+        #else
+        return false
+        #endif
+    }()
+
+    enum ImplicitSource: Equatable {
+        case canonicalUserData   // update-data 安装位（必有 manifest，缺失即拒）
+        case exeSide             // 可执行文件随包链（brew Cellar 布局）
+        case other               // cwd / cwd 祖先 / 其它用户可写目录
+    }
+
+    /// exe 侧候选目录链（可执行文件所在目录向上 8 级）。单一出处供 load /
+    /// staleCatalogNotice / locatedDirectory 三处复用（防三处漂移）。
+    static func exeSideChain(exePath: String = ExecutablePath.current()) -> [URL] {
+        var dir = URL(fileURLWithPath: exePath).deletingLastPathComponent()
+        var chain = [URL]()
+        for _ in 0..<8 {
+            chain.append(dir)
+            dir.deleteLastPathComponent()
+        }
+        return chain
+    }
+
+    /// 命中候选的位置分类。`canonicalPath` = userData 规范位 + 文件名
+    ///（Config 与 Signatures 文件名不同，调用方各传各的）；含测试注入的
+    /// override（WXKEEP_DATA_DIR / _userDataURLOverride——沙盒测试里
+    /// userDataURL 被重定向，候选比对按「规范位函数值」而非字面 home 判）。
+    /// cwd 项与 exe 侧按标准化路径比对（防 symlink/`.`/`..` 形态漏判）。
+    /// cwd 判定优先于 exeSide：仓库根 cwd 与 exe 侧链重叠时（.build/debug
+    /// 场景），sudo 门仍按 cwd 拒（143/144 轮行为保持）。
+    static func implicitSource(of path: String, cwd: String, exeChain: [URL],
+                               canonicalPath: String) -> ImplicitSource {
+        let canon = URL(fileURLWithPath: path).standardizedFileURL.path
+        if canon == URL(fileURLWithPath: canonicalPath).standardizedFileURL.path {
+            return .canonicalUserData
+        }
+        if path == cwd + "/" + (path as NSString).lastPathComponent { return .other }
+        let chainSet = Set(exeChain.map { $0.standardizedFileURL.path })
+        if chainSet.contains(URL(fileURLWithPath: path).deletingLastPathComponent()
+            .standardizedFileURL.path) { return .exeSide }
+        return .other
     }
 
 
@@ -228,14 +313,10 @@ struct Config {
     static func staleCatalogNotice(loadedPath: String) -> String? {
         let userDataConfig = Self.userDataURL.appendingPathComponent("config.json").path
         guard loadedPath == userDataConfig else { return nil }
-        let exePath = URL(fileURLWithPath: CommandLine.arguments[0],
-                          relativeTo: nil).resolvingSymlinksInPath().path
-        var dir = URL(fileURLWithPath: exePath).deletingLastPathComponent()
         var bundledPath: String?
-        for _ in 0..<8 {
+        for dir in exeSideChain() {
             let p = dir.appendingPathComponent("config.json").path
             if FileManager.default.fileExists(atPath: p) { bundledPath = p; break }
-            dir.deleteLastPathComponent()
         }
         guard let bundledPath, bundledPath != loadedPath,
               let bData = try? Data(contentsOf: URL(fileURLWithPath: bundledPath)),
@@ -249,7 +330,9 @@ struct Config {
     }
 
     /// 合并本地定位条目：同构建→同 identifier+binary 目标按 (arch, addr) 去重追加；
-    /// 新构建→整条插入。
+    /// 新构建→整条插入。146 轮 D-3：去重键统一小写——addr 的大小写形态
+    ///（"1A2B" vs "1a2b"，locate 工具间输出惯例不同）此前视为两个位点，
+    /// 同址双条目让 patch 的 overlappingEntries 恒拒（该构建永远打不上）。
     mutating func merge(local: Config) {
         for lver in local.versions {
             if let idx = versions.firstIndex(where: { $0.version == lver.version }) {
@@ -258,10 +341,10 @@ struct Config {
                     if let tidx = versions[idx].targets.firstIndex(
                         where: { "\($0.identifier)|\($0.binary ?? "Contents/MacOS/WeChat")" == key }) {
                         let existing = Set(versions[idx].targets[tidx].entries.map {
-                            "\($0.arch.rawValue)|\($0.addr ?? "")"
+                            "\($0.arch.rawValue)|\($0.addr ?? "")".lowercased()
                         })
                         versions[idx].targets[tidx].entries += lt.entries.filter {
-                            !existing.contains("\($0.arch.rawValue)|\($0.addr ?? "")")
+                            !existing.contains("\($0.arch.rawValue)|\($0.addr ?? "")".lowercased())
                         }
                     } else {
                         versions[idx].targets.append(lt)
@@ -308,7 +391,9 @@ struct Config {
     /// sudo-cwd 拒载的纯判定（144 轮抽出门便测）：仅当「未显式指定 + root +
     /// 命中的恰是字面 cwd 候选文件」时拒——userData/exe 侧候选不在此列
     ///（它们有 Ed25519 清单门护航）。fileName 参数化：Signatures.load 的
-    /// 同型门（144 续）复用本判定，防两处漂移。
+    /// 同型门（144 续）复用本判定，防两处漂移。146 轮：load 主链改按
+    /// implicitSource 分类判（含 cwd 祖先形态），本判定保留为字面 cwd 的
+    /// 单点位纯函数（测试锚 + 分类判定的 cwd 特例同源）。
     static func sudoCwdRefusal(configPath: String, cwd: String,
                                explicit: String? = nil, euid: UInt32 = geteuid(),
                                fileName: String = "config.json") -> Bool {
@@ -321,13 +406,7 @@ struct Config {
     static func locatedDirectory() -> URL? {
         var candidates = [FileManager.default.currentDirectoryPath + "/config.json"]
         candidates.append(Self.userDataURL.appendingPathComponent("config.json").path)
-        let exePath = URL(fileURLWithPath: CommandLine.arguments[0],
-                          relativeTo: nil).resolvingSymlinksInPath().path
-        var dir = URL(fileURLWithPath: exePath).deletingLastPathComponent()
-        for _ in 0..<8 {
-            candidates.append(dir.appendingPathComponent("config.json").path)
-            dir.deleteLastPathComponent()
-        }
+        candidates.append(contentsOf: exeSideChain().map { $0.appendingPathComponent("config.json").path })
         guard let path = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
             return nil
         }

@@ -139,7 +139,10 @@ class Arm:
 REVOKEME_HALVES = (0x6572, 0x6F76, 0x656B, 0x736D)   # "revokems"（145 轮勘误：
 # 旧值尾半字 0x656D 是 "me"——真串 "revokems" 的第四 16 位半字（LE）是 "ms"=0x736D。
 # 4.2.1 线 isRevokemsg arm64 叶子形改用 movz/movk 四片构造，旧值恒零命中）
-REEDITRE_HALVES = (0x6572, 0x7469, 0x6465, 0x6572)   # "reeditre"
+REEDITRE_HALVES = (0x6572, 0x6465, 0x7469, 0x6572)   # "reeditre"（146 轮 T-03 勘误：
+# 旧值半字序 (re,it,ed,re) 拼出 "reitedre"——恒零命中（145 轮 REVOKEME 尾半字
+# 勘误的同型漏网）。正确半字序 (re,ed,it,re)：LE 半字 0x6572="re"、0x6465="ed"、
+# 0x7469="it"、0x6572="re"。同族 HALVES 表仅此两张，已逐一按 ASCII 复核）
 
 
 def main():

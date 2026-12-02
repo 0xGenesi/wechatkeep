@@ -52,6 +52,11 @@ jobs:
           : > /tmp/report.md
           : > /tmp/processed_builds.txt
           KNOWN=$(python3 -c "import json; d=json.load(open('config.json')); print(max(int(v['version']) for v in d))")
+          # 146 轮 T-24：/tmp/wx.dmg、/tmp/wxmount、/tmp/fake 可预测名——
+          # 改 mktemp 随机名（挂载点要求空目录已存在，mktemp -d 恰好满足）。
+          DMG=$(mktemp /tmp/wxdmg.XXXXXXXXXX)
+          MNT=$(mktemp -d /tmp/wxmount.XXXXXXXXXX)
+          FAKE=$(mktemp -d /tmp/wxfake.XXXXXXXXXX)
           # 单构建故障隔离：任何一个 asset 403/404/XZ 损坏只跳过该构建，
           # 不再让 set -e 杀死整轮（历史失败根因）。下载优先 zsbai asset，
           # 失败回落官方 CDN 构建归档直链（tag=营销版本）。
@@ -63,24 +68,32 @@ jobs:
             ALREADY_MOUNTED=""
             if [ "$BUILD" = "?" ]; then
               echo "## 点分 release 判新（挂载读 Info.plist）" >> /tmp/report.md
-              rm -f /tmp/wx.dmg
-              curl -sfL --retry 2 --max-time 300 -o /tmp/wx.dmg "$DMG_URL" || \
+              rm -f "$DMG"
+              curl -sfL --retry 2 --max-time 300 -o "$DMG" "$DMG_URL" || \
                 { echo "- ❌ 点分 release 的 dmg 下载失败——转人工" >> /tmp/report.md; continue; }
-              [ -s /tmp/wx.dmg ] || { echo "- ❌ dmg 下载为空——转人工" >> /tmp/report.md; continue; }
-              hdiutil attach -nobrowse -readonly -mountpoint /tmp/wxmount /tmp/wx.dmg || \
-                { echo "- ❌ 挂载失败" >> /tmp/report.md; rm -f /tmp/wx.dmg; continue; }
+              [ -s "$DMG" ] || { echo "- ❌ dmg 下载为空——转人工" >> /tmp/report.md; continue; }
+              hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG" || \
+                { echo "- ❌ 挂载失败" >> /tmp/report.md; rm -f "$DMG"; continue; }
               BUILD=$(plutil -extract CFBundleVersion raw -o - \
-                /tmp/wxmount/WeChat.app/Contents/Info.plist 2>/dev/null | tr -d '[:space:]')
+                "$MNT/WeChat.app/Contents/Info.plist" 2>/dev/null | tr -d '[:space:]')
               if ! [[ "$BUILD" =~ ^[0-9]+$ ]]; then
                 echo "- ❌ Info.plist CFBundleVersion 不可解析（得到 \"$BUILD\"）——转人工" >> /tmp/report.md
-                hdiutil detach /tmp/wxmount >/dev/null || true; rm -f /tmp/wx.dmg; continue
+                hdiutil detach "$MNT" >/dev/null || true; rm -f "$DMG"; continue
               fi
               if [ "$BUILD" -le "$KNOWN" ]; then
                 # bash 变量后紧跟多字节字符时，其首字节在 runner locale 下会被
                 # 当作变量名字符（KNOWN\ufffd unbound）——内插一律加花括号
                 echo "- 解析构建 ${BUILD} ≤ known=${KNOWN}，其后 release 更旧，本轮结束" >> /tmp/report.md
-                hdiutil detach /tmp/wxmount >/dev/null || true; rm -f /tmp/wx.dmg
+                hdiutil detach "$MNT" >/dev/null || true; rm -f "$DMG"
                 break
+              fi
+              # 146 轮 T-20 双处理防护：同构建号可能已由 CDN 探测行处理过
+              # （探测行与「?」行描述同一 release 的形态此前仅靠脚本端
+              # 「线内 N 排除」软约束隔离，行格式/线名漂移即双重下载 +
+              # 重复 --append）。processed_builds 是唯一权威账本。
+              if grep -qx "$BUILD" /tmp/processed_builds.txt; then
+                echo "- 构建 ${BUILD} 已由探测行处理（T-20 双处理防护），跳过" >> /tmp/report.md
+                hdiutil detach "$MNT" >/dev/null || true; rm -f "$DMG"; continue
               fi
               echo "- 挂载解析构建号 = ${BUILD}（点分 release，高于 known=${KNOWN}）" >> /tmp/report.md
               ALREADY_MOUNTED=1
@@ -94,27 +107,41 @@ jobs:
                 echo "- zsbai 归档无 dmg asset，改用官方 CDN 构建归档直链" >> /tmp/report.md
               fi
               echo "构建 $BUILD — 下载归档 dmg 并提取 dylib"
-              rm -f /tmp/wx.dmg
-              curl -sfL --retry 2 --max-time 300 -o /tmp/wx.dmg "$DMG_URL" || \
-                curl -sfL --retry 2 --max-time 300 -o /tmp/wx.dmg "https://dldir1v6.qq.com/weixin/Universal/Mac/xWeChatMac_universal_${TAG}_${BUILD}.dmg" || \
+              rm -f "$DMG"
+              curl -sfL --retry 2 --max-time 300 -o "$DMG" "$DMG_URL" || \
+                curl -sfL --retry 2 --max-time 300 -o "$DMG" "https://dldir1v6.qq.com/weixin/Universal/Mac/xWeChatMac_universal_${TAG}_${BUILD}.dmg" || \
                 { echo "- ❌ 两个下载源均失败（asset 与 CDN 直链）——转人工" >> /tmp/report.md; continue; }
-              [ -s /tmp/wx.dmg ] || { echo "- ❌ dmg 下载为空——转人工" >> /tmp/report.md; continue; }
-              hdiutil attach -nobrowse -readonly -mountpoint /tmp/wxmount /tmp/wx.dmg || { echo "- ❌ 挂载失败" >> /tmp/report.md; rm -f /tmp/wx.dmg; continue; }
+              [ -s "$DMG" ] || { echo "- ❌ dmg 下载为空——转人工" >> /tmp/report.md; continue; }
+              # 146 轮 T-12：CDN/zsbai 下载哈希校验不可得（zsbai digest 走
+              # API，watcher 主路径匿名限流）——至少验魔数：xz 流头（zsbai
+              # 重压缩形态）或 UDIF koly 尾块（EOCD 等价物），半截件/HTML
+              # 错误页当场拒绝，不进挂载链；哈希面明示未校验。
+              if ! python3 -c "import sys; f=open(sys.argv[1],'rb'); head=f.read(6); f.seek(-512,2); tail=f.read(512); f.close(); sys.exit(0 if head == b'\xfd7zXZ\x00' or tail.startswith(b'koly') else 1)" "$DMG"; then
+                echo "- ❌ dmg 魔数校验失败（非 xz/非 UDIF——半截或内容漂移）——转人工" >> /tmp/report.md
+                rm -f "$DMG"; continue
+              fi
+              hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG" || { echo "- ❌ 挂载失败" >> /tmp/report.md; rm -f "$DMG"; continue; }
             fi
-            cp /tmp/wxmount/WeChat.app/Contents/Resources/wechat.dylib /tmp/wechat.dylib
-            hdiutil detach /tmp/wxmount >/dev/null
+            # 146 轮 T-18：cp/detach 此前无容错——新构建改 bundle 布局
+            # （wechat.dylib 缺席）或卷已被撕时 set -e 红整个 run 且挂载
+            # 残留。与「单构建故障隔离」纪律对齐：cp 失败只跳过该构建。
+            if ! cp "$MNT/WeChat.app/Contents/Resources/wechat.dylib" /tmp/wechat.dylib; then
+              echo "- ❌ wechat.dylib 提取失败（bundle 布局漂移？）——转人工" >> /tmp/report.md
+              hdiutil detach "$MNT" >/dev/null || true; rm -f "$DMG"; continue
+            fi
+            hdiutil detach "$MNT" >/dev/null || true
             echo "slice sha256: $(shasum -a 256 /tmp/wechat.dylib | cut -d' ' -f1)" >> /tmp/report.md
             # 构建工具并对提取的 dylib 跑全部配方（--app 期望 bundle：造一个假壳）
-            rm -rf /tmp/fake/WeChat.app && mkdir -p /tmp/fake/WeChat.app/Contents/Resources
-            cp /tmp/wechat.dylib /tmp/fake/WeChat.app/Contents/Resources/
-            plutil -create xml1 /tmp/fake/WeChat.app/Contents/Info.plist
-            plutil -insert CFBundleVersion -string "$BUILD" /tmp/fake/WeChat.app/Contents/Info.plist
+            rm -rf "$FAKE" && mkdir -p "$FAKE/WeChat.app/Contents/Resources"
+            cp /tmp/wechat.dylib "$FAKE/WeChat.app/Contents/Resources/"
+            plutil -create xml1 "$FAKE/WeChat.app/Contents/Info.plist"
+            plutil -insert CFBundleVersion -string "$BUILD" "$FAKE/WeChat.app/Contents/Info.plist"
             {
               echo '```'
-              .build/release/wxkeep locate -a /tmp/fake/WeChat.app || true
+              .build/release/wxkeep locate -a "$FAKE/WeChat.app" || true
               echo '```'
               # --append 直接把命中的配方条目并进 config（内部自带备份与去重）
-              .build/release/wxkeep locate -a /tmp/fake/WeChat.app --append \
+              .build/release/wxkeep locate -a "$FAKE/WeChat.app" --append \
                 --config config.json --signatures signatures.json || true
               # 格式归一到仓库 SSOT（Swift JSONEncoder 是全文件重写格式——
               # 不归一会让 PR diff 变成 1.2 万行的不可审噪声；python 重排后

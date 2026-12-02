@@ -216,6 +216,26 @@ enum MachOInjector {
             guard cmdsEnd >= info.commandsOff else {
                 throw InjectorError.malformedHeader(slice: base, field: "sizeofcmds")
             }
+            // 146 轮 R-4：ncmds 行走终点 == sizeofcmds 终点一致性门（写前）。
+            // 两字段不自洽的病态头（截断镜像/手改）此前直接按 sizeofcmds
+            // 终点 append：ncmds 走到的末条命令可能被新命令字节**覆写**
+            //（命令区语义破坏，dyld 解析行为未定义）。合法镜像两序恒等，
+            // 门零误伤。
+            do {
+                var walk = info.commandsOff
+                var walkComplete = true
+                for _ in 0..<info.ncmds {
+                    guard walk + 8 <= data.count else { walkComplete = false; break }
+                    let cmdsize = Int(data.withUnsafeBytes {
+                        $0.loadUnaligned(fromByteOffset: walk + 4, as: UInt32.self)
+                    })
+                    guard cmdsize >= 8, walk + cmdsize <= data.count else { walkComplete = false; break }
+                    walk += cmdsize
+                }
+                guard walkComplete, walk == info.commandsOff + Int(info.sizeofcmds) else {
+                    throw InjectorError.malformedHeader(slice: base, field: "ncmds/sizeofcmds inconsistent")
+                }
+            }
             let ncmdsOff = info.ncmdsOff
             let oldNcmds = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: ncmdsOff, as: UInt32.self) }
             guard oldNcmds < UInt32.max else {

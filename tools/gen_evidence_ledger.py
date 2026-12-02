@@ -84,24 +84,25 @@ def latest_ledger(family, pattern):
 
 
 # 复算命令注册（--recheck 用）：family → shell 命令（在 ROOT 下执行）。
+# 146 轮 T-24：tee 目标从可预测 /tmp/<fam>-recheck.txt 改 mktemp 随机名。
 # 判定提取复用 LEDGERS 正则；时间戳/耗时类噪声天然排除在判定行外。
 # SOAK 无命令 = 用户窗口族（需真微信退出+副本弹登录窗，不可无人值守重跑）。
 RECHECK_CMDS = {
-    "L1": "var/venv/bin/python tools/sweep_ground_truth.py 2>&1 | tee /tmp/l1-recheck.txt || true",
+    "L1": "var/venv/bin/python tools/sweep_ground_truth.py 2>&1 | tee $(mktemp /tmp/l1-recheck.XXXXXX) || true",
     "L2": "swift test --disable-sandbox -Xswiftc -load-plugin-library -Xswiftc "
           "/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib "
-          "--filter L2ReversibilityTests 2>&1 | tee /tmp/l2-recheck.txt || true",
+          "--filter L2ReversibilityTests 2>&1 | tee $(mktemp /tmp/l2-recheck.XXXXXX) || true",
     "L6": "swift test --disable-sandbox -Xswiftc -load-plugin-library -Xswiftc "
           "/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib "
-          "--filter L6DeterminismTests 2>&1 | tee /tmp/l6-recheck.txt || true",
+          "--filter L6DeterminismTests 2>&1 | tee $(mktemp /tmp/l6-recheck.XXXXXX) || true",
     "L15": "swift test --disable-sandbox -Xswiftc -load-plugin-library -Xswiftc "
            "/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib "
-           "--filter StateMachineMonoidTests 2>&1 | tee /tmp/l15-recheck.txt || true",
+           "--filter StateMachineMonoidTests 2>&1 | tee $(mktemp /tmp/l15-recheck.XXXXXX) || true",
     "L16": "swift test --disable-sandbox -Xswiftc -load-plugin-library -Xswiftc "
            "/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib "
-           "--filter KillMatrixTests 2>&1 | tee /tmp/l16-recheck.txt || true",
-    "L17": "python3 tools/diff_engine_twin.py --trials 20 --seed 99 2>&1 | tee /tmp/l17-recheck.txt || true",
-    "L18": "python3 tools/verify_family_invariants.py 2>&1 | tee /tmp/l18-recheck.txt || true",
+           "--filter KillMatrixTests 2>&1 | tee $(mktemp /tmp/l16-recheck.XXXXXX) || true",
+    "L17": "python3 tools/diff_engine_twin.py --trials 20 --seed 99 2>&1 | tee $(mktemp /tmp/l17-recheck.XXXXXX) || true",
+    "L18": "python3 tools/verify_family_invariants.py 2>&1 | tee $(mktemp /tmp/l18-recheck.XXXXXX) || true",
 }
 RECHECK_USER_WINDOW = {"SOAK"}
 # L9/L12/L13 需真件语料/var-venv 或真 WeChat 副本且命令参数随环境——
@@ -146,9 +147,18 @@ def recheck(ledger):
         if not stored:
             report[family] = {"recheck": "skipped", "note": "无在场台账（复算无基准）"}
             continue
-        r = subprocess.run(cmd, shell=True, cwd=ROOT, capture_output=True, text=True, timeout=1800)
+        try:
+            r = subprocess.run(cmd, shell=True, cwd=ROOT, capture_output=True, text=True, timeout=1800)
+        except subprocess.TimeoutExpired:
+            # 146 轮 T-14：1800s 超时此前裸抛 TimeoutExpired 杀整个 recheck
+            # （其后各族全不跑、无报告）。转超时判定记入报告并计 mismatch，
+            # 其余族继续。
+            report[family] = {"recheck": "timeout", "stored": stored,
+                              "fresh": "RECHECK-TIMEOUT", "match": False}
+            mismatches.append(family)
+            continue
         fresh = r.stdout
-        # tee 已写 /tmp 文件，但 stdout 也带全量（shell tee 双写）
+        # tee 已写 mktemp 随机名文件（146 轮 T-24），但 stdout 也带全量（shell tee 双写）
         fresh_verdict = derive_verdict(family, fresh)
         ok = fresh_verdict == stored
         report[family] = {"recheck": "ran", "stored": stored, "fresh": fresh_verdict,

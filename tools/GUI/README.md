@@ -29,3 +29,15 @@ open Tools/GUI/WeChatKeep.app
 
 微信装在非默认位置时 GUI 面板会给出提示：请用终端
 `wxkeep doctor --app <路径>`（GUI 的 --app 通道属特权助手课题一并排期）。
+
+## 与 CLI 的握手（146 轮 G-05）
+
+启动时跑一次 `wxkeep --version` 与 GUI 内置的期望版本比对；CLI 落后或
+找不到时菜单首行提示「CLI 版本不匹配/未找到——brew upgrade wxkeep」。
+`WXKEEP_GUI_CLI` 指向不可执行路径时不再静默回退，面板会给出回退提示。
+
+doctor 的 stderr 不再丢 /dev/null：进环形缓冲（最后 ~2KB），doctor 失败/
+超时时在面板展示，有输出即落 NSLog（Console 检索 `wxkeep-gui`）。
+
+doctor 子进程整体超时 30s（146 轮 G-02）：超时 SIGTERM → 2s 宽限 →
+SIGKILL 强杀，刷新队列必然恢复；不会因 doctor 挂死而永久卡住。

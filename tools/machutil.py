@@ -11,6 +11,7 @@ docs/TOOLS-AUDIT.md）。
 统一口径：VA→file offset 一律走段表；function starts 基址一律 __TEXT.vmaddr
 （LLVM/dyld 语义）。只依赖 stdlib。
 """
+import os
 import struct
 
 CPU_X86_64 = 0x01000007
@@ -20,6 +21,50 @@ CPU_NAMES = {CPU_X86_64: 'x86_64', CPU_ARM64: 'arm64'}
 FAT_MAGICS = (0xCAFEBABE, 0xBEBAFECA)
 LC_SEGMENT_64 = 0x19
 LC_FUNCTION_STARTS = 0x26
+
+# 146 轮 T-11：thin 切片在场可信判定用的魔数集（按小端 uint32 读首 4 字节）。
+# MH_MAGIC_64=0xFEEDFACF / MH_MAGIC=0xFEEDFACE / fat 双端序。
+THIN_MAGICS = (0xFEEDFACF, 0xFEEDFACE, 0xCAFEBABE, 0xBEBAFECA)
+# 146 轮 T-12：dmg 弱完整性校验用的魔数——xz 流头（zsbai 重压缩/CDN xz 形态）
+# 与 UDIF koly 尾块（非 XZ dmg 的 EOCD 等价物，恒在最后 512 字节）。
+XZ_MAGIC = b"\xfd7zXZ\x00"
+UDIF_KOLY_TRAILER = b"koly"
+
+
+def thin_ok(path):
+    """thin/fat Mach-O 文件在场的可信判定（146 轮 T-11）：存在 + 非空 +
+    首 4 字节是已知 Mach-O 魔数。exists() 即信任此前让中断遗留的半截 thin
+    在重跑里被当权威工件喂进派生/验证链。"""
+    try:
+        if os.path.getsize(path) <= 0:
+            return False
+        with open(path, 'rb') as f:
+            return struct.unpack_from('<I', f.read(4), 0)[0] in THIN_MAGICS
+    except (OSError, struct.error):
+        return False
+
+
+def atomic_write(path, data):
+    """SSOT/工件原子写（146 轮 T-07/T-11 同轮收口）：tmp + os.replace
+    （merge_staging.py 145 轮先例）。data 为 bytes 或 str（str 走文本模式）。"""
+    tmp = path + ".tmp.machutil"
+    with open(tmp, "wb" if isinstance(data, bytes) else "w") as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
+def dmg_magic_ok(path):
+    """dmg 完整性弱校验（146 轮 T-12）：xz 流头或 UDIF koly 尾块至少一个
+    在位。防半截件/HTML 错误页冒充 dmg 进入挂载链——非完整性证明，源带
+    digest 时仍须走 sha256 硬校验。"""
+    try:
+        with open(path, 'rb') as f:
+            head = f.read(6)
+            f.seek(-512, 2)
+            tail = f.read(512)
+    except (OSError, ValueError):
+        return False
+    return head == XZ_MAGIC or tail.startswith(UDIF_KOLY_TRAILER)
 
 
 def load_slices(path):

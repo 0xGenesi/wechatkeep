@@ -94,44 +94,60 @@ def main():
     # 检测楔死导致的陈旧二进制假绿（72 轮 L4① 教训）。
     tm = ("/Library/Developer/CommandLineTools/usr/lib/swift/host/"
           "plugins/testing/libTestingMacros.dylib")
-    scratch = "/tmp/l6-fresh-scratch"
-    shutil.rmtree(scratch, ignore_errors=True)
+    scratch = tempfile.mkdtemp(prefix="l6-fresh-scratch-")   # 146 轮 T-24：可预测名 → mkdtemp
     out = ""
-    for attempt in range(5):
-        r = subprocess.run(["swift", "test", "--disable-sandbox",
-                            "-Xswiftc", "-load-plugin-library", "-Xswiftc", tm,
-                            "--scratch-path", scratch,
-                            "--filter", "L6Determinism"],
-                           capture_output=True, text=True, cwd=ROOT,
-                           timeout=3600, env=env)
-        out = r.stdout + r.stderr
-        build_flake = "✘" not in out and ("Build failed" in out
-                                          or "could not be found for macro" in out)
-        if build_flake and attempt < 4:
-            print(f"（构建层抖动，重试 {attempt + 1}/4）")
-            time.sleep(2)
-            continue
-        break
+    timed_out = False
+    try:
+        for attempt in range(5):
+            try:
+                r = subprocess.run(["swift", "test", "--disable-sandbox",
+                                    "-Xswiftc", "-load-plugin-library", "-Xswiftc", tm,
+                                    "--scratch-path", scratch,
+                                    "--filter", "L6Determinism"],
+                                   capture_output=True, text=True, cwd=ROOT,
+                                   timeout=3600, env=env)
+            except subprocess.TimeoutExpired as e:
+                # 146 轮 T-14：1h 超时此前裸抛 TimeoutExpired——台账不落、
+                # 部分输出全丢。转干净报错：部分输出并入台账 + 末尾退出非零。
+                timed_out = True
+                po = e.stdout if isinstance(e.stdout, str) else (e.stdout or b"").decode(errors="replace")
+                pe = e.stderr if isinstance(e.stderr, str) else (e.stderr or b"").decode(errors="replace")
+                out = (po + pe +
+                       "\n✘ swift test 超时（3600s）——构建/测试挂死或机器过载"
+                       "（146 轮 T-14：裸 TimeoutExpired 转干净台账）")
+                print(out)
+                break
+            out = r.stdout + r.stderr
+            build_flake = "✘" not in out and ("Build failed" in out
+                                              or "could not be found for macro" in out)
+            if build_flake and attempt < 4:
+                print(f"（构建层抖动，重试 {attempt + 1}/4）")
+                time.sleep(2)
+                continue
+            break
 
-    print("---- codesign ad-hoc 确定性实证 ----")
-    cs_verdict = codesign_determinism_probe()
-    print(cs_verdict)
+        print("---- codesign ad-hoc 确定性实证 ----")
+        cs_verdict = codesign_determinism_probe()
+        print(cs_verdict)
 
-    stamp = datetime.date.today().strftime("%Y%m%d")
-    log = os.path.join(ROOT, "var", "logs", f"l6-determinism-{stamp}.txt")
-    os.makedirs(os.path.dirname(log), exist_ok=True)
-    header = (f"L6 确定性 oracle — {len(plan)} 构建 × 双架构（{stamp}）\n"
-              f"codesign ad-hoc 确定性（informational）: {cs_verdict}\n\n")
-    open(log, "a" if args.resume and any("✓" in ln for ln in out.splitlines()) else "w").write(header + out)
+        stamp = datetime.date.today().strftime("%Y%m%d")
+        log = os.path.join(ROOT, "var", "logs", f"l6-determinism-{stamp}.txt")
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        header = (f"L6 确定性 oracle — {len(plan)} 构建 × 双架构（{stamp}）\n"
+                  f"codesign ad-hoc 确定性（informational）: {cs_verdict}\n\n")
+        open(log, "a" if args.resume and any("✓" in ln for ln in out.splitlines()) else "w").write(header + out)
 
-    l6_lines = [l for l in out.splitlines() if l.startswith("L6 ")]
-    failed = "✘" in out or "failed" in out or len(l6_lines) != len(plan)
-    for l in l6_lines:
-        print(l)
-    if failed:
-        print(f"✘ L6 存在失败（详见 {log}）")
-        sys.exit(1)
-    print(f"✓ L6 全过：{len(l6_lines)}/{len(plan)} 构建确定性成立；台账 {log}")
+        l6_lines = [l for l in out.splitlines() if l.startswith("L6 ")]
+        failed = (timed_out or "✘" in out or "failed" in out
+                  or len(l6_lines) != len(plan))
+        for l in l6_lines:
+            print(l)
+        if failed:
+            print(f"✘ L6 存在失败（详见 {log}）")
+            sys.exit(1)
+        print(f"✓ L6 全过：{len(l6_lines)}/{len(plan)} 构建确定性成立；台账 {log}")
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -17,16 +17,24 @@ BUILD_FLAGS = $(if $(wildcard $(XCBUILD)),--arch arm64 --arch x86_64,)
 
 build:
 	swift build
-	swift test
+	$(MAKE) test
 
 # 真 dylib 全链路测试：显式传 REAL_DYLIB 才启用（本地机器各自指定；CI/
 # 无备份机器自动跳过该组测试）。111 轮移除个人机器路径默认值—— unsuspecting
 # 环境静默空跑与「测试通过」假象同源。
+# 146 轮两个本机可靠性项进目标：
+# - TestingMacros 显式装载（macOS 27 CLT 插件发现间歇失效的可靠解，同
+#   monoid-ledger 目标）。CI 插件发现正常，多余 -Xswiftc 无害可照跑。
+# - --no-parallel：Manifest.releasePublicKeyB64 / Config._userDataURLOverride /
+#   allowImplicitLegacyWithoutManifest 是进程级全局缝（146 Q-06 转正为实害
+#   ——并行下互相清 override 把装位测试打回真实家目录，两例假红）。全局缝
+#   按实例注入的重构落地前，串行是正确姿势（40s 级，代价可接受）。
+TM = /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib
 test:
 	@if [ -n "$(REAL_DYLIB)" ]; then \
-	  WXKEEP_REAL_DYLIB="$(REAL_DYLIB)" swift test; \
+	  WXKEEP_REAL_DYLIB="$(REAL_DYLIB)" swift test --no-parallel -Xswiftc -load-plugin-library -Xswiftc $(TM); \
 	else \
-	  swift test; \
+	  swift test --no-parallel -Xswiftc -load-plugin-library -Xswiftc $(TM); \
 	fi
 
 # L9 指令级结构证明（125 轮）：负控灵敏度 + 全语料双变体。

@@ -1,5 +1,364 @@
 ## 当前优先级队列（2026-10-28 增补；77 续⑰-㉕ 逆向系列后）
 
+> **147 轮（2026-12-03·146 轮修复窗口——P0/P1 全清 + P2 大面积 + P3 批修 + 版本 0.2.20）**：
+> 起手 `git stash pop` 收口 146 WIP（B1/C1/C2/C3/E1 五项全部编译成立+回归绿；C3 的
+> CliErgonomicsTests 泛型表达式拆解修编译）。**P0（三触发面同关）**：exe 路径解析
+> 收敛单一 helper `ExecutablePath`（`_NSGetExecutablePath` → argv[0] 绝对/相对/PATH
+> 查找 → Bundle.main 兜底，统一解析符号链接）替换全部 11 处裸 `argv[0]`——PATH 调用
+> 下 exe 侧候选不再是 cwd 祖先（A-1 根因关死）、brew 随包四件套可达（真机动态实证：
+> symlink 进 /tmp/bin 后中性 cwd 跑 `versions` 全量 131 构建命中随包数据）、verify
+> worker spawn 不再 127 良性化；隐式候选信任规则统一（`implicitSource` 分类
+> canonicalUserData/exeSide/other + `allowImplicitLegacyWithoutManifest` 开关——DEBUG
+> 放行 dev copy，RELEASE 一切隐式位置必须清单 verified 否则 `untrustedImplicit` 拒载
+> /X-1/D-1 同关；RELEASE 二进制在 poison cwd 实测拒载+处方）；sudo 门升级按位置分类
+> 判（cwd 候选 root 恒拒——清单在场也拒，纵深防御）；ExpectedPattern 全通配拒载
+> （mask 归零 nibble 同判；现役 catalog 0 命中实证零误伤）；config.local.json 并入面
+> 收窄（explicit --config 不并入+stderr 点名；sudo 语境 `localRefusedUnderSudo` 拒载）。
+> **P1-3..7**：capture 前置死循环解开——Resigner.injectedKeys 增补 get-task-allow
+> （幂等；处方同步 0.2.20 起随包注入语义）；runtime.m 策略键类型门（cfg_bool 收敛
+> 五键 + cfgdiag hooks 行 `<bad-type>`；字符串值容忍手写 YES/1）；runtime install
+> 尾步 hooks 表写失败对「非内置兜底构建」**整装回滚**（跳板在盘而 dylib 无行=parse
+> 必崩态；内置覆盖构建保持警告+处方）；Engine 双 catch 的「Phase-1 拒绝记已写」收口
+> ——Patcher.PatchError 全族（含新 `unwritableBinary`）对当前 binary 零写入不再白做
+> 整 app 重签/假 [recovery] 行/PartialWriteFailure 假账（跨 binary 已写场景保守标记
+> 保留）；update-guard marker 走 ensureUserDataDir+chownToRealUser+0600（root 属主
+> 残留检测链死亡根因）。**P1-10 测试缺口**：doctor 退出码合同抽 `Doctor.needsAttention`
+> 纯函数（Report 全组合矩阵锁）+ CLI 子进程面（mixed/journal/unsupported_build 三非
+> 零分支+--json single-verdict 合同）；`make test` 固化 TestingMacros 显式装载+
+> `--no-parallel`（进程级全局缝跨套件竞态从 Q-06 潜在转实害：并行下互相清
+> _userDataURLOverride 打回真实家目录两例假红）。**P2 按线**：Doctor C-01（journal
+> 构建漂移时 next_command 覆盖 update-data）/G-03（unknown-bytes 混合态 next=restore
+> 按形态分流）/C-02（LC 在场 dylib 缺=dyld 必崩态进 exit-1 合同：Report 增
+> runtimeLcMixed + next=runtime remove）/D3（doctor writable=主可执行∧Contents）；
+> CLI C-03（privacy-guard status 的 unreadable-sentinel 分支）/C-04（verify 行为判定
+> 失败 exit 70≠参数错 64）/C-06（克隆体跳过附带偏好块——偏好域是主微信）/E-04
+> （失败路径合并后空账显式 clear 免 doctor 假 stale）/D2（写句柄打不开收编
+> unwritableBinary 告别裸 Cocoa）；安装面 min_cli（清单新键+`Manifest.minCliNotice`
+> 落后提示+sign_manifest --min-cli 三方 canonical 对齐——首签曾 invalid：Swift
+> canonicalData 漏带新键，同轮修齐+回归锁）；dbkeys I-2/I-10（audit --since 门补
+> 库级可判性维度：page1 读失败库的证据缺失=不可判；check/capture/audit/recover 四处
+> skipped 计数明示）/I-8（recover --stdout 进度/警告全量改走 stderr，stdout=纯原文
+> 流）/B1 密钥库规范位优先+一次性迁入（WIP）；I-6（worker 129/131 拆双义：JIT
+> mprotect 拒绝=环境受限 vs JIT 区外未建模信号=真崩溃）；R-2（effectiveConfigDict
+> 对齐 dylib「首个可解析者胜出」，legacy 位退出展示面）；R-3（runtime install 五条
+> 零字节/完全回滚失败臂 journal 就地收口——免 doctor 假 INTERRUPTED 处方把 Apple
+> 原签 bundle 重签降级 ad-hoc；回滚失败臂仍留 pending）；R-4（MachOInjector.insert
+> 写前 ncmds 行走终点==sizeofcmds 一致性门）；D-3（merge 去重键小写化）/D-5（
+> update-data 换位多文件撕裂窗自愈：部分 .bak=回滚全部带 .bak 件，旧集=安全基线）；
+> runtime.m M1-b（自适应路径 x64 短路跳门修正——按架构走各自 relocatable 门）/M1-c
+> （cm/lu slot-fill 失败臂 wrapper 置 NULL 再 munmap——悬垂指针 UAF 面）/M2-04（配置
+> 删除热重载同步回落缺省：布尔键/tip 清空/外部表清空+bootlog；解析失败态区分保持
+> 上一态）。**P3 批**：E-02（quarantined-only 批不建备份）/E-05（deprecatedLeftovers
+> 覆盖键补 binary 分量）/E-06（parseOnlyList 去重+滤空 token）/E-07（buildPlans 坏
+> addr 干净拒绝 malformedAddr）；CLI/C-03..C-06 同上；README 对齐（131 构建/393 项
+> /4.2.1 线+270390 范围/生效三步实列三步/卸载五步补 update-guard --action on+privacy-
+> guard/restore sudo 口径/doctor macOS15+ 表述中性化）；MAINTAINING 重复节去重
+> （tombstone 防锚点失效）；KEY-ROTATION.md 在档核实（引用不陈旧）。**工具链 T 线
+> （子窗口并行 24/25 项）**：T-01..T-14 全修（manifest-sign always 语义+文案/merge_
+> catalogs 硬失败/REEDITRE_HALVES 半字序修正（270601 实证零命中→真命中）/merge_
+> staging 逐文件隔离+陈留门+冲突拒写/derive_cdn 异常面/SSOT 三兄弟原子写/venv+capstone
+> 预探针/空派生集 FAIL/thin 切片 thin_ok+原子写/CDN dmg 魔数+digest 双门/sign_manifest
+> 幂等门验旧 sig（两实现交叉互认）/timeout 三处收口）；P3 T-16..T-26 全修（负索引错位
+> 修+实切片复跑绿/参数化/|| true/双处理双闸/X 窗 +512 可调/--build 数字门/临时名
+> mkdtemp/.gitignore pem+tmp 门/ensure_ascii 同步；T-19 过期 auto-PR 保守不动）。
+> **GUI G 线（并行）**：G-02 doctor 挂死卡队列根治（SafeRun terminationHandler+信号量
+> 超时+SIGKILL，16/16 动态验证）/G-05（stderr 2KB 环形缓冲上浮+`wxkeep --version`
+> 握手+CLI 缺失/落后提示；顺带修 cliPath 懒初始化竞态）+8 项复核小修（prefix(3) 截
+> 断/overall 映射/图标复位/终端执行吞错/WXKEEP_GUI_CLI 静默回退/首跑空菜单/错字
+> 复厂/头注释）——2 项误报归位（三步文案属 README、macOS15+ 属 Doctor.swift 本窗
+> 修）。**版本三面同步 0.2.20**（CLI 常量/Formula version+tag/dylib 串/GUI
+> expectedCLIVersion；RuntimeHookTests 契约锁绿）。**回归面**：395 测/56 套件全绿
+> （+29 测：TrustBoundary 8+ExecutablePath 5+FullyWildcard 2+DoctorExitContract 5+
+> CliErgonomics 4+DbKeys 3+Manifest min_cli 2）；L18 PASS（131/25/2180）；清单带
+> min_cli=0.2.20 重签且 `wxkeep manifest` 验过。**审计新发现（本窗新修）**：
+> ExecutablePath 参数化变体必须能跳过内核路径分支（_NSGetExecutablePath 恒命中会
+> 让注入测试永远走不到 argv[0] 逻辑——kernelPath 参数化）；implicitSource 首版硬编码
+> "config.json" 使 Signatures 位置分类恒 .other（canonicalPath 参数化修）；make test
+> 并行假红两例=Q-06 转正的实证。**设计内不改**：T-19 过期 auto-PR 不自动关（远端
+> 生命周期策略）；「执行切片 Rosetta 判定」「M2-02 中文绑定判别」（P3 备忘不动）。
+> **遗留下窗（需用户在场）**：dbkeys capture 实弹（get-task-allow 已随包注入——需
+> `sudo wxkeep patch` 重签+重登微信）；真机 4.2.1 撤回验证；runtime remove&&install
+> +SMOKE；brew 切 v0.2.20 tag+audit；GUI 实机点检；clone 建删。
+>
+> **146 轮（2026-12-03·全项目专家审计——只找不修，修复留下个窗口）**：
+> 用户令「先以专家角度完整深入审计整个项目是否存在逻辑/功能/bug 等所有
+> 问题，发现的全部留下个窗口任务来修复」。打法：前半轮真机全命令矩阵（PATH 上的
+> brew 0.2.17 + 仓库二进制；只读命令实跑，写命令走 /tmp 仿 bundle +
+> WXKEEP_DATA_DIR，另做失败注入）→ 十一条线并行深读（A 主审计横切实验 / D 数据面
+> 供应链 / E 补丁引擎事务层 / R runtime 命令族注入重签 / M1 runtime.m 内存安全 /
+> M2 runtime.m 逻辑配置 / I dbkeys·recover·verifier / C CLI·doctor·偏好防护·clone /
+> T 工具链·CI / Q 测试不变量 / G GUI·文档）→ 逐条人工复核（动态复现优先；审计员
+> 结论驳回 4 项、降级 1 项）。基线 master 370699b 工作区干净，366 测/51 套件全绿。
+> **本条只登记不修，代码零改动**。
+> **修复 WIP（下个窗口的起点）**：`stash@{0}`「146 WIP（未验证未提交）」= 真机
+> 矩阵五项修复半成品——B1 dbkeys 密钥库规范位优先+cwd 旧库一次性迁入 / C1 根命令挂
+> @OptionGroup / C2 guard 动作收位置参数 / C3 --only 语义（别名+歧义门+预报）/ E1
+> 变体切换跳过同位同字节重叠点+dry-run 预报；6 文件 +523/−83（Sources:
+> DbKeys/Recover/WxkeepCLI/Engine；Tests: CliErgonomicsTests 4 例 + DbKeysTests 3 锁）。
+> B1/C1/C2 已编译并实测成立；C3/E1 编译状态未知（构建被中断）。先 `git stash pop`，
+> 按本清单重审后再续。
+>
+> **评级口径**：P0=信任边界破坏且常规用法可达；P1=常规用法下结果错误/崩溃/状态
+> 损坏/文档路径走不通；P2=失败注入或少见前置下的错误结果、误导性输出、工具链
+> 静默产坏数据；P3=卫生/文档/潜伏。
+>
+> **P0（1 类·两个触发面）——隐式候选配置/签名数据「无清单即按 legacy 放行」**
+> - X-1/D-1（字面 cwd，任何调用形态）：Config.load 候选序 explicit →
+>   `cwd/config.json` → userData → exe 侧 8 层（Config.swift:132/157-171）；隐式命中
+>   cwd 候选且无清单 → `.legacy` 仅当 `path.hasPrefix(userData)` 才硬拒
+>   （manifestMissing），否则 stderr 一行「pre-v0.1.3 data or dev copy」后继续；
+>   sudo-cwd 门（143/144 轮）只拦 euid==0。Signatures.load 同序同病
+>   （Signatures.swift:109/138-147）。动态复现：/tmp/wxk-cwdtest 放无清单 config.json
+>   （270390 条目截成每面 1 条）→ 从该目录 `patch --dry-run` 计划变成「revoke: 1
+>   already-patched / update: 1 already-patched」（真实 3/16）。WeChat.app 通常用户
+>   自有免 sudo 可写 → 在他人可写目录跑一次 `wxkeep patch` = 未签名任意字节按任意
+>   地址写入微信二进制并由工具重签。
+> - A-1（cwd 祖先，PATH 调用形态；**绕过 sudo 拒载门**）：PATH 调用下 exe 侧候选 =
+>   cwd 的 8 层祖先（根因见 P1-1）；祖先目录放无清单 config.json 即被装载（仿 brew
+>   布局动态复现）；`Config.sudoCwdRefusal` 只比对 `cwd + "/" + fileName`，祖先候选
+>   ≠ 字面 cwd → root 以攻击者字节为写入计划（代码面确认）。
+> - 修复方向：候选信任规则统一为「隐式候选（非 explicit --config）不在 userData
+>   规范位 → 必须清单 verified，否则拒载」，legacy 放行仅限 DEBUG 构建；sudo 门按
+>   真实路径判而非字面拼接；回归锁覆盖 cwd / 祖先 / exe 侧三形态 × sudo / 非 sudo。
+>
+> **P1（10 条）**
+> 1. **裸 argv[0] 当可执行路径（11 处）**：`URL(fileURLWithPath:
+>    CommandLine.arguments[0])` @ Config.swift:132/231/324、Signatures.swift:109、
+>    Verifier.swift:418、ParseOracle.swift:92/173、WxkeepCLI.swift:1498/1591/1594/2616；
+>    全仓未用 Bundle.main.executableURL。经 PATH 调用（brew 用户标准写法 `wxkeep …`）
+>    argv[0] 是裸名，Foundation 相对 cwd 解析（最小程序复刻 + 真二进制 verify 实测）。
+>    后果：(a) P0 的祖先候选；(b) **brew 随包四件套（Cellar/bin/，实测在）对 PATH
+>    调用永不可达** → 全新 brew 装机在 update-data 前所有需目录的命令报 config.json
+>    not found，报错建议「place config.json next to the executable」是假承诺；
+>    (c) **verify worker 重执行 spawn 失败**（Shell.run 返回 127）→ interpretWorkerExit
+>    落 default 判 workerCrashed(127) → arm64 被 arm64WorkerFailureIsBenign 良性化 →
+>    逐位点「verification worker crashed (signal 127)…请回报 sw_vers 与芯片型号」+
+>    **exit 0**（实测；绝对路径调用 8/8 ✓）→ brew 用户的 verify 从未真正做过行为
+>    验证，此前全绿证据均来自绝对路径；(d) runtime install 的 dylib 五级搜索
+>    （dylibSearchOrder）exe 侧两候选在 PATH 调用下变成 /lib/… 与 ~/…（静态；brew
+>    布局 Cellar/lib 找不到）；`manifest` 缺省目录与 staleCatalogNotice 同病。
+>    **极可能是用户「真机很多命令一执行全是错误」的主因**（本机 PATH 上的 wxkeep 即
+>    brew 0.2.17）。修复：单一 helper（Bundle.main.executableURL →
+>    _NSGetExecutablePath → argv[0] → PATH 查找）替换 11 处 + 新增「经 PATH 调用」
+>    回归形态（现有测试全用绝对路径）。
+> 2. **config.local.json 完全不走签名门且无条件并入**（Config.swift:197-213：无
+>    explicit==nil 判定、无 sudo 判定）；ExpectedPattern 接受全通配 "????"（
+>    ExpectedPattern.swift:51-62）→ 用户可写文件 ~/Library/Application Support/
+>    wxkeep/config.local.json 可驱动 `sudo wxkeep patch`（含显式 --config 时）把任意
+>    asm 写到任意 VA，expected 门形同虚设；设计注释「派生自用户自己的二进制」无来源
+>    认证支撑。
+> 3. **dbkeys capture 的前置处方是死循环**：被拒时说「先 `wxkeep patch`（重签带该
+>    entitlement）再 capture」（DbKeys.swift:366-368），README.md:78 同述；但
+>    Resigner.injectedKeys（Resigner.swift:86-89）只注入 disable-library-validation +
+>    allow-unsigned-executable-memory，全仓无任何路径注入 get-task-allow。本机微信当前
+>    无该键（只读核对）→ capture 现在就按此文案被拒；密钥轮换（重登）后无法再取，
+>    audit/recover 只能吃 10-29 的旧钥。历史 get-task-allow 态来自手工重签，11-20
+>    换体后消失。
+> 4. **runtime.json 策略键无类型门**：runtime.m:863-878 `[cfg[@"rewrite_self"]
+>    boolValue]` 等 5 处 + :4561 `(NSArray *)cfgDiag[@"hooks"] count`；值为数组/字典/
+>    数据时 unrecognized selector → NSException；调用点 load_config（:968 构造器路径）
+>    与 maybe_reload_config（:961）均无 @try → 微信启动即崩 / 会话中崩。
+> 5. **runtime install 尾步 hooks 表写失败不回滚**（WxkeepCLI.swift:2174-2191）：跳板
+>    已落盘 + runtime.json 无行 → dylib 按 UUID 匹配失败 → SLOT 恒 0 → 进 parse 即崩
+>    （dylib 自己的 bootlog 文案 runtime.m:4046），CLI 却 exit 0 且说「hook 不武装」。
+>    前序每步都有回滚，唯尾步没有；wechatDylibBackup 此刻在手边。macOS 27 上 runtime
+>    走 T6 入口补丁路线，本条非惰性代码。
+> 6. **Engine 两个 catch 把 Phase-1 任何拒绝都记成「已写」**（Engine.swift:450-456、
+>    609-619）：expectedMismatch / missingExpected / malformed* / archSliceMissing /
+>    truncatedFile / 只读 dylib 打不开 等零写入失败一律 wroteAnything=true → 白做整
+>    app 重签 + 打印「[recovery] partial write re-signed … (expect mixed)」假话 +
+>    包成 PartialWriteFailure → journal 残留 → doctor exit 1 且文案「bytes look fully
+>    applied…」失实。isPreWriteFailure 的 PatchError 分支在引擎非 dry-run 路径不可达
+>    （与注释矛盾）。真机失败注入实测即此形态。
+> 7. **sudo patch 在用户数据目录留 root 属主 update-guard.marker**：
+>    UpdateGuard.disable() 写 marker 用 try? 且不走 ensureUserDataDir/chownToRealUser
+>    （UpdateGuard.swift:90-98）→ 此后非 sudo 的 marker 写静默失败，rewrittenByApp
+>    检测链静默死亡；全新机器首命令若是 `sudo wxkeep update-guard` 则整个用户数据
+>    目录 root 属主，后续 update-data EACCES。**真机证据**：`-rw-r--r-- root … Nov 20
+>    16:07 update-guard.marker` 在场。
+> 8. **dbkeys 密钥库解析 cwd 优先**（DbKeys.swift defaultStoreURL）：仓库目录 36 绿 /
+>    家目录 36 红 exit 1；处方误导「重新 capture 7 分钟」；check/audit/recover 三命令
+>    同病。WIP 已改（未提交）。
+> 9. **CLI 工效学三项（真机实测）**：`wxkeep --config X <子命令>` exit 64 Unknown
+>    option（C1）；`update-guard status` / `privacy-guard status` exit 64 Unexpected
+>    argument（C2，必须写 --action）；`--only keeptip` 不识别、silent 下 `--only
+>    revoke-keeptip` 报未命中却列为可用、全未命中时 Error 与「已命中的子集继续执行」
+>    双矛盾（C3）。WIP 已改（未提交）。
+> 10. **测试缺口四项（零测试零变异锚点）**：doctor 退出码合同（WxkeepCLI.swift:
+>     2882-2888；KillMatrixTests:321 用 expectExit0:false，doctor 崩了矩阵也绿）；
+>     EntrySlotTests 六个真切片用例 enabled(if: var/wxarm/270135_arm64.dylib 存在) +
+>     disabled(if: CI)——夹具本机不存在、CI 永禁 → planArm64/detectPatched/
+>     scanTrampolines 实切片行为全域零覆盖；update-data 的 run()（URLSession）与
+>     installVerified 整体无测试调用；UpdateGuard/PrivacyGuard 写入路径（disable/
+>     enable/apply/委托链/方向判定）零测试。
+>
+> **P2（按线）**
+> - 补丁引擎：**E-01** restoreTargets 多 binary 事务中途备份失败（Engine.swift:
+>   570-573，throw 在 per-target do-catch 之外）→ 第一个 binary 已还原写入、第二个
+>   Backup.make 失败 → 抛 BackupSegmentFailure（description 恒称「未写入任何目标字节，
+>   可直接重试」= 假话）→ 不触发恢复重签 → 第一个 binary 留在「原始字节 + 陈旧签名」
+>   启动必崩态；重跑 restore 因 0 written 跳过重签 → 卡死到 patch/强制重签为止。patch
+>   的变体切换 undo 臂同型（366-390）。**E-04** patch 失败路径 `!merged.sites.isEmpty`
+>   跳写且不清账（WxkeepCLI.swift:213-215）→ doctor 假 stale。**E1（真机）** patch 稳态
+>   非幂等：变体切换 undo 不跳过同位同字节重叠点 → 重跑白写 2 点 + 新 340MB 备份 +
+>   重签 22s；dry-run 跳过该块却报「0 written」（WIP 已改）。
+> - dbkeys/recover/verify：**I-2** audit `--since` 可判性用全时段分类计数
+>   （DbKeys.swift:594），窗口内证据全缺仍「数据面 PASS」exit 0（136 轮 vacuous 绿的
+>   窗口维度残留）；**I-6** Verifier worker exit 129 双义（JIT 内 mprotect 拒绝 vs 真
+>   崩溃，Verifier.swift:85-97/308）；**I-8** `recover --stdout` 原文与进度/警告同走
+>   stdout（Recover.swift:201-390）；**I-10** check/audit/recover 对 page1 读失败的库
+>   静默 continue 无 skipped 计数（DbKeys.swift:322/568、Recover.swift:214）。
+> - runtime.m：**M1-b** install_hook 自适应路径对 x64 不做 x64_prologue_relocatable
+>   门（3936-3946，注释称拒绝）；**M1-c** arm_cm_site / arm_lu_site 的 try_slot_fill
+>   失败分支 munmap 蹦床不置 NULL wrapper（3819-3827 / 3869-3879，对照 3759-3760 有
+>   回滚）；**M2-04** 配置文件被删后热重载不应用（959-961），「删除→回落」只对重启
+>   成立。
+> - runtime 命令族：**R-2** CLI 配置读候选（RuntimeConfig.swift:598-611）含 dylib
+>   永不读的 legacy 位 → status/tip 可展示进程不生效的值；**R-3** install 四条零字节
+>   失败路径（2043-2046 / 2050-2057 / 2110-2121 / 2142-2162）不收口 journal → doctor
+>   报 INTERRUPTED 并开 restore 处方 → 对 Apple 原始签名 bundle 重签降级 ad-hoc；
+>   **R-4** MachOInjector.insert 缺「ncmds 行走终点 == sizeofcmds」一致性门。
+> - 数据/供应链：**D-3** Config.merge 去重键大小写敏感（260-264）→ 旧构建 locate
+>   --append 后同址双条目 → patch 永拒；**D-4** config.json 数据病：7 个构建
+>   （269363/269362/269336/42530/41754/39917/38959）revoke-keeptip 目标整块 ×5；
+>   **D-5** update-data 换位阶段被杀可留「新 config + 旧 manifest」撕裂态，
+>   sweepCrashResidue 只修单文件窗。
+> - CLI/doctor/guard/clone：**C-01** 构建漂移/不在目录时 buildDrift 只追加判定行，
+>   nextCommand 仍给 restore/patch（Doctor.swift:785-814）→ `➡️ next:` 与 GUI「复制/
+>   在终端执行」照做即 unsupportedBuild（145 轮自己改的半边）；**G-03** unknown-bytes
+>   态 verdict 说 restore，nextCommand 给 patch（377-380 vs 419-431）；**C-02**
+>   「LC_LOAD_DYLIB 在场但 dylib 缺失 = 必崩态」只有 verdict 行（341-343），不进
+>   doctor exit-1 合同，README 合同节同样缺；**C-03** `privacy-guard status` 无
+>   unreadable-sentinel 分支（WxkeepCLI.swift:2459-2461）→ sudo+ssh 下全 `<unreadable>`
+>   被汇总成「隐私加固：未开启」（143 轮 B-P2-9 在 update-guard 修过的同型漏网）；
+>   **C-04** verify 行为判定失败用 ValidationError → exit 64 与拼错参数同码
+>   （2666-2668），同族 14 处；**C-06** patch 克隆体时附带防护偏好无条件写进主微信域
+>   com.tencent.xinWeChat（262-281）并对克隆印「防升级覆盖补丁」；**D2（真机）** 写入
+>   失败报裸 Cocoa（NSCocoaErrorDomain Code=513 + UserInfo）；**D3（真机）** doctor
+>   `writable` 判主可执行文件、patch/restore 前置判 Contents 目录 → chmod a-w Contents
+>   时 patch 拒绝而 doctor 报 writable: yes；**安装面** PATH 的 wxkeep 是 brew 0.2.17、
+>   仓库 0.2.19，manifest 无 min_cli、CLI 无落后提示。
+> - 工具链/CI：**T-01** manifest-sign 依赖全矩阵腿，腿被取消即 skip（实测 run
+>   46895957013）→ master 带陈旧清单无告警；secret 缺失分支文案「doctor 报 legacy」
+>   对「清单在场但陈旧」不成立（实为 invalid 拒载）；**T-02** tools/merge_catalogs.py
+>   三个源文件均已不存在，缺源仅 stderr 继续、默认直写 config.json 非原子——误跑即
+>   写 `[]`；**T-03** arm64re.py:142 REEDITRE_HALVES 拼出 "reitedre"（注释 reeditre）
+>   → 扫描恒零命中（145 REVOKEME 同型漏网）；**T-04** merge_staging.py 的 try 只包
+>   json.load，无 targets 的 staging 文件 → KeyError 整轮中止；**T-05** staging 输入无
+>   陈留/归属/新鲜度隔离，同址条目静默跳过不比对（145 事故根因，工具层零保证）；
+>   **T-06** derive_build_from_cdn.py:285 裸 json.loads、:259 IndexError 不在捕获元组；
+>   **T-07** 非原子直写 SSOT 兄弟点（backfill_expected.py:338、
+>   locate_x64_parse_guard.py:175、sign_manifest.py:107-108）；**T-08** 仍裸调 python3
+>   无 capstone（derive_from_zsbai.py:195/204、verify_derivations.py:116/148/154）；
+>   **T-09** verify_derivations.py:252 对空派生集恒真；**T-11** thin 切片落盘非原子且
+>   exists() 即信任（fetch_zsbai_full.py:290-291、derive_from_zsbai.py:292）；**T-12**
+>   CDN dmg 下载无哈希校验（derive_build_from_cdn.py:133-137，同族两工具；backfill
+>   对 zsbai asset 同）；**T-13** sign_manifest.py:96-105 幂等门只比哈希不验旧 sig；
+>   **T-14** subprocess timeout 裸抛（verify_determinism.py:100-106、
+>   verify_staging.py:43-48、gen_evidence_ledger.py:149）。
+> - 测试：**Q-06** Manifest.releasePublicKeyB64 / Config._userDataURLOverride 进程全局
+>   缝跨套件竞态（潜在）；**Q-07** VerifierTests 的 wxkeepBinary 硬编码
+>   .build/debug/wxkeep，找不到即静默 skip 整面；**Q-08** arm64-verify.yml 仅
+>   workflow_dispatch，映射表止于 270389、缺 270390 与 4.2.1 线——实件端到端验收长期
+>   休眠；**Q-09** Rosetta x86_64 只在 latest-stable 腿跑；**Q-10** 变异锚点缺口
+>   （journal 旧账保全、mergedRecord restored 出账、doctor 退出码、EntrySlot、
+>   UpdateGuard 方向判定、installVerified 预检、WXKEEP_KILL 双钥匙；CI 不跑变异本体，
+>   杀灭率无信号）；**Q-15** patch auto-locate 回退分支与 journal「begin 先于写入」
+>   顺序不变量无测试；L18 未锁地址面 / expected 对真实归档的核验 / 每切片条目数
+>   上下限 / VA 单调性 / hex 规范形态，且 watch-wechat 自动 PR 流水线不跑 L18。
+> - GUI：**G-02** runDoctor 串行队列内 readDataToEndOfFile(deadline: 15s) 后裸
+>   waitUntilExit（main.swift:89/92/128-129）→ doctor 挂过 15s 即队列永久阻塞，此后
+>   刷新全不执行；**G-04** README「完全卸载」（138-147）缺 `update-guard --action on`
+>   （restore 不附带偏好写入）→ 按文档卸载后微信自动更新开关永久关闭；**G-05** GUI
+>   把 CLI stderr 丢 /dev/null（:124）且无 CLI 版本握手。
+>
+> **P3（批）**
+> - 引擎：E-02 needsBackup/willWrite 对必拒批次仍建 340MB 备份挤占轮换（145 轮 P3
+>   只修了 inspect 抛错子类）；E-05 deprecatedLeftovers 覆盖键缺 binary 分量；E-06
+>   `--only revoke,revoke` 重复元素误报；E-07 buildPlans:297 坏 addr 静默 continue；
+>   SafeWrite rename 后目录项未 fsync；sudo 在已有 backups/ 下新建备份保持 root
+>   属主；异路径同名 app 共享备份轮换；并发 patch 无互斥（journal 单槽互覆）；失败
+>   路径 summary.lines 不打印。
+> - dbkeys/recover：I-4 accounts() 把 xwechat_files 下所有目录当账号（实测打印
+>   Backup/all_users/old_backup），遇首个无钥库整体中止；I-5 ParseOracle SIGSEGV
+>   handler 内做 String 插值（136 轮「禁分配」纪律同型漏网）；I-3 Zstd 上限超限帧
+>   静默落未分类；I-9 --stdout 行 time==0 显示 epoch；I-7 probeBareRet 的 lipo 无
+>   deadline（141 轮 P1-1 同型）；secrets 只增不减且未验证 secret 直接入库；capture
+>   的 saveStore 抛错/Ctrl-C 路径缺 lldb 托管披露；`pkill -TERM -x WeChat` 误伤克隆
+>   实例；capture 脚本/日志不清理；markdown 无转义；DateFormatter 未锚
+>   en_US_POSIX；message_fts.db 缺席仍报「密钥缺失」；recover 缺 zstd 缺席明示；
+>   verdict 部分探针 skip 不落断言；execMap 空文件 exit 126 误标环境；chained-fixup
+>   未校验 8B 对齐；patchStackGuardSlot 尾界。
+> - runtime.m：M1-d load_hooks_from 坏行静默丢弃；M1-e 诊断样本 95B 截断切半 UTF-8 →
+>   字段 (null)；M1-f/M2-06 marker/bootlog 落撤回者昵称样本与 msgid/键前 12B（正文
+>   零落盘成立，备忘）；M2-03 marker `clmiss=` 实参是 g_clone_nomethods（4243）与
+>   calibrate/status 两处口径互斥；M2-05 tip_text ≥128B 静默保留旧 tip（846）；M2-B
+>   撤回判别与 tip 改写中文绑定（非中文界面自发撤回不被识别）；**M2-02（审计员报
+>   P1→降 P3 加固项）** is_self_revoke 无「撤回」needle 门——16 份实弹捕获否证其
+>   触发形态，现行为对实弹全对；加 needle 门 + 双元素一致性防新形态。
+> - runtime CLI：hooks 表注释漂移 80→84；RuntimeConfig「68 行/80 行」并存；
+>   calibrate --window 无上界；entitlements 临时 plist 0644；tip 查看态把写目标印成
+>   位置。
+> - 数据：D-6 Manifest.canonicalData 的 JSONSerialization 转义 "/" 而 Python 不转义
+>   → 未来清单任一字符串含 "/" 即恒拒载（fail-closed，现输入无斜杠）；D-7
+>   Signatures.load 的 legacy 提示走 stdout（147，124 轮同型漏网）；D-9 update-data
+>   下载无体积上限、404 归并「检查网络」、超时文案被通用失败吞；D-10 无降级防护
+>   （newCount<oldCount 静默回退）；D-11 validate 只查 Info.plist 存在；D-12
+>   CFBundleVersion 为数值时误报；D-13 autoLocatedEntry try? 逐配方吞错 → 处方指向
+>   update-data；D-14 RecipeEngine arm64 FD4 LDR imm12 scale 应 <<16；`bytes:` 空
+>   hex 不拒；862 条无前导零 addr；Config 头注释搜索序过时。
+> - CLI/doctor/guard/clone：C-07 clone create 并发同序号输者 cleanup 删赢家成品
+>   （suspected）；C-08 doctor unknown-bytes 处方无 sudo 条件化；C-09 `--no-resign`
+>   跳过整个附带偏好块无提示、「稍后 update-guard 重试」在 ssh 语境是死循环处方；
+>   C-11 外 app（克隆）的 journal 残留使本 app doctor exit 1 且无 next_command；C-12
+>   locate --append 裸 Cocoa 错误、并发无锁；entitlements_ok=false 无 verdict 无码；
+>   runtime dylib 版本漂移 doctor 不判读；consoleUserDelegation 双实现漂移风险；
+>   restore 失败路径 audit variant:"" 应为 nil；clone create 在 create() 前打印
+>   「正在复制」；doctor 数据年龄行拼接无空格；probeBareRet 全降级无汇总行；verify
+>   spec 缺席走 exit 64；clone remove 的 removeItem 裸错误；设计内但措辞吓人：locate
+>   在已打补丁镜像逐配方刷「needs human analysis」。
+> - 工具链：T-16 locate_x64_parse_guard 负索引切片错位/死代码；T-17 merge() 读全局
+>   args；T-18 watch-wechat.yml cp/detach 无 || true；T-19 过期 auto-PR 永不关闭；
+>   T-20 probe 行与 ? 行双处理；T-21 X-搜索窗上界 +64；T-22 fake bundle --append 写入
+>   version="?"；T-23 --build 无数字校验（Info.plist 注入/路径逃逸）；T-24 /tmp 可
+>   预测临时名；T-25 .gitignore 缺 *.pem 与 config.json.tmp.merge；T-26 两处
+>   ensure_ascii 默认值未同步。
+> - 测试：Q-11 墙钟等待面（红向 flake）；Q-12/13/14 死代码与重复注释。
+> - GUI/文档：README「129 个构建」×3（:7/:66/:188）实为 131；:134「363 项」实为
+>   366；:68 4.2.0 范围缺 270390、4.2.1 线未列；README 链接 `tools/GUI/` 大小写
+>   （目录 Tools/GUI，GitHub 坏链）；README:55 `wxkeep restore` 无 sudo 与 :141 不
+>   一致；main.swift:7 头注释 CLI 定位序过时；:156 verdicts.prefix(3) 截断；（审计员
+>   报告、未逐条复核）「生效最少三步」实列两步、KEY-ROTATION 陈旧引用、MAINTAINING
+>   重复节、mixed/unsupported_build 未映射、失败图标不复位、「在终端执行」错误被吞、
+>   WXKEEP_GUI_CLI 静默回退、首轮 doctor 前空菜单、doctor「macOS 15+」表述、错字
+>   「复厂」。
+>
+> **驳回/降级（下个窗口不必处理）**：T-10「v0.2.19 tag 缺失」——tag 在（32623668），
+> 审计员按字典序取最高版本被 v0.2.9 误导；M2-07「tip 含 `]]>` 破 CDATA」——tip 剥
+> `>` 后不可能存活；M2-02 P1→P3（见上）；T 线「Manifest 不转义斜杠」——
+> JSONSerialization 实测输出 `\/`，D-6 成立；R 线「PATH 调用时 argv[0] 是全路径」
+> ——被 A 线实测推翻；我方探针假阳性「嵌套 --help 全坏」——zsh 不对未加引号的
+> `$var` 分词所致，bash 数组重跑全对。
+>
+> **设计内/核验无问题（抽样）**：runtime probe 在 macOS 27 判「无法武装」是设计内
+> （T6 入口补丁路线在役）；verify revoke 对 270390（gen4）无 spec 跳过；SQLCipher 4
+> 密码学核独立复算匹配；SQL 无注入面、密钥只走 stdin；机密件 0600；Patcher
+> Phase-1/2 契约、overlappingEntries 完备性（20 万随机 0 反例）、EntrySlot ±4GB
+> round-trip、PatchJournal 状态机与 doctor 判读一致、克隆插入生产代码无调用点、
+> hook 身份门链、marker 19 键无碰撞、clone remove 双重守卫、清单规范化三方字节级
+> 一致、Formula/CLI/dylib 版本三面一致。
+>
+> **需用户窗口才能验的**：微信运行态下的命令；dbkeys capture 扫码登录（且先修
+> P1-3，否则被拒）；clone 建删；GUI 实机；4.2.1 真机撤回；runtime remove&&install +
+> SMOKE；brew upgrade wxkeep。
+>
+> **修复顺序建议**：① P0 + P1-1/2（同一批：exe 路径 helper + 候选信任规则 +
+> config.local 门 + 「经 PATH 调用」回归锁）→ ② stash pop 后收口 WIP 五项 → ③
+> P1-3..7 → ④ P1-10 测试缺口（先补 doctor 退出码与 guard 写入路径的锁，再动对应
+> 代码）→ ⑤ P2 按线 → ⑥ P3。**方法论**：本轮 ≥10 项是历轮「只修一个位点」的同型
+> 漏网（D-7 / C-03 / T-03 / T-06 / T-07 / T-14 / C-01 …）——修复时按类扫兄弟位点，
+> 不只修报告里的那一处；审计员结论必须动态复核（本轮驳回 4 项、降级 1 项）。
+>
 > **145 轮（2026-12-02·4.2.1 线 day-0 全量适配 + 三路并行深审一次性收口 + 143 登记项四落地）**：
 > 用户令「读全源码 + 一次性全找出来 + 朝完美对齐」。**①day-0 全链**：watcher
 > PR#7 人工复核合并（270601/270604 revoke x64 首批）、PR#6 关闭（被取代）；

@@ -287,8 +287,11 @@ def extract_slices(build, bins, keep_universal):
                 ext = ".dylib" if slot != "main" else ""
                 p = os.path.join(ROOT, "var/wxarm",
                                  f"{build}{SLOT_SUFFIX[slot]}_{name}{ext}")
-                if not os.path.exists(p):  # 幂等
-                    open(p, "wb").write(slices[cpu])
+                # 146 轮 T-11：exists() 即信任 → 有效件判定（非空 + Mach-O
+                # 魔数）；落盘走 tmp+os.replace 原子写——中断半截 thin 此前
+                # 会被后续轮永久误信为权威切片（幂等分支只在「不存在」时写）。
+                if not machutil.thin_ok(p):
+                    machutil.atomic_write(p, slices[cpu])
                 paths[name] = p
         out[slot] = paths
     return out

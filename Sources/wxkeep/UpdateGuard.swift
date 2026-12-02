@@ -90,9 +90,22 @@ enum UpdateGuard {
     static func disable() -> Bool {
         let ok = apply(guarded: true)
         if ok {
-            try? FileManager.default.createDirectory(
-                at: markerURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? Data("\(Date().timeIntervalSince1970)".utf8).write(to: markerURL)
+            // 146 轮 P1-7：marker 写入此前 `try?` 直写——sudo patch 场景下
+            // 目录缺失由 createDirectory 补，但新建目录/文件落 **root 属主**
+            //（真机证据：update-guard.marker root 属主在场）→ 此后非 sudo
+            // 的 marker 写静默失败，rewrittenByApp「微信改回」检测链静默
+            // 死亡。走 ensureUserDataDir（含 chownToRealUser）+ 0600 与其它
+            // userData 写事务同规；写失败显式告警（静默 try? 正是本条根因）。
+            do {
+                try Config.ensureUserDataDir(markerURL.deletingLastPathComponent())
+                try SafeWrite.overwrite(
+                    Data("\(Date().timeIntervalSince1970)".utf8), to: markerURL,
+                    permissions: 0o600)
+                RealUser.chownToRealUser(markerURL)
+            } catch {
+                Config.noteToStderr("⚠️ update-guard marker 写入失败（\(error.localizedDescription)）"
+                    + "——「微信改回」检测将失明：\(markerURL.path)")
+            }
         }
         return ok
     }

@@ -58,6 +58,13 @@ BUILD_LO, BUILD_HI = 268000, 270100
 
 GH_PROXIES = ("", "https://gh-proxy.com/")   # 直连优先，gh-proxy 镜像回落（④ 轮实证直连常超时）
 
+# 146 轮 T-08：locate_update_x64 依赖 capstone——裸 python3（系统解释器）
+# 无 capstone 时子进程 ImportError 死、traceback 尾巴落进派生报告。与
+# derive_build_from_cdn.py 同款：var/venv 解释器优先（145 轮 P3 先例）。
+PY = (os.path.join(ROOT, "var/venv/bin/python3")
+      if os.path.exists(os.path.join(ROOT, "var/venv/bin/python3"))
+      else sys.executable)
+
 
 def asset_digest(tag):
     """GitHub API 的权威 size + sha256 digest（镜像的 content-length 不可信
@@ -192,16 +199,23 @@ def audit_build(cfg_build, slices):
 def derive_x64(x64thin):
     """update 8 点 + guard + keeptip store（老构建类/结构缺失时诚实跳过）。"""
     out = {}
-    r = run(["python3", os.path.join(HERE, "locate_update_x64.py"), x64thin])
-    if r.returncode == 0:
-        m = re.search(r"(\{.*\"identifier\": \"update\".*\})",
-                      r.stdout, re.S)
-        if m:
-            out["update"] = json.loads(m.group(1))
+    # 146 轮 T-08：capstone 预探针——缺失时落干净 note（pip 指引），不再让
+    # 子进程裸 ImportError traceback 进报告；guard 工具无 capstone 依赖，
+    # 统一走 venv 优先解释器防口径分裂。
+    if run([PY, "-c", "import capstone"]).returncode != 0:
+        out["update_error"] = ("capstone 缺失（解释器 " + PY + "）——update 派生跳过；"
+                               "pip install capstone 或改用 var/venv/bin/python（146 轮 T-08）")
     else:
-        out["update_error"] = (r.stdout + r.stderr).strip()[-300:]
+        r = run([PY, os.path.join(HERE, "locate_update_x64.py"), x64thin])
+        if r.returncode == 0:
+            m = re.search(r"(\{.*\"identifier\": \"update\".*\})",
+                          r.stdout, re.S)
+            if m:
+                out["update"] = json.loads(m.group(1))
+        else:
+            out["update_error"] = (r.stdout + r.stderr).strip()[-300:]
 
-    r = run(["python3", os.path.join(HERE, "locate_x64_parse_guard.py"),
+    r = run([PY, os.path.join(HERE, "locate_x64_parse_guard.py"),
              x64thin])
     m = re.search(r"addr=([0-9a-f]+)", r.stdout)
     if m:
@@ -289,7 +303,9 @@ def process_tag(tag, cfg, by_build, tagmap, workdir, args):
     for cpu, name in ((X64, "x64"), (ARM64, "arm64")):
         if cpu in slices:
             p = os.path.join(ROOT, "var/wxarm", f"{build}_{name}.dylib")
-            open(p, "wb").write(slices[cpu])
+            # 146 轮 T-11：切片落盘原子化（tmp + os.replace）——直写在进程
+            # 被杀时留半截 thin，后续 exists() 即信任会把残件当权威工件。
+            machutil.atomic_write(p, slices[cpu])
             thins[name] = p
     os.unlink(fat)
 
