@@ -314,6 +314,10 @@ extension Wxkeep {
                 var green = 0, plain = 0, changed = false
                 var red: [String] = []
                 for account in accounts {
+                    // 145 轮：逐账号进度预告（每库每 secret 一次 256,000 轮
+                    // PBKDF2-SHA512，secrets 多的存量机器可静默数分钟——
+                    // recover 逐库打印同款先例）。
+                    print("· 检查账号 \(account) …")
                     for url in WeChatDBFinder.encryptedDBs(account: account, live: true) {
                         guard let page = WeChatDBFinder.page1(of: url) else { continue }
                         if WeChatDBFinder.isPlain(page) { plain += 1; continue }
@@ -442,7 +446,12 @@ extension Wxkeep {
                 for account in WeChatDBFinder.accounts() {
                     for url in WeChatDBFinder.encryptedDBs(account: account, live: true) {
                         guard let page = WeChatDBFinder.page1(of: url), !WeChatDBFinder.isPlain(page) else { continue }
-                        if store.promote(basename: url.lastPathComponent,
+                        // 145 轮 P3：补 account 限位（111 轮多账号修复的漏网
+                        // 调用点）——裸名键跨账号互相覆写（A/B 两个 message_0.db
+                        // 交替 promote，限位验页不过 → keyFor 重派生 → 覆盖），
+                        // capture 自身 green/red 统计在多账号下失真。check 路径
+                        // （上方）传 account 是正确写法，本路径对齐。
+                        if store.promote(basename: url.lastPathComponent, account: account,
                                          salt: SQLCipherGeometry.saltOfPage1(page: page),
                                          page: page) {
                             green += 1

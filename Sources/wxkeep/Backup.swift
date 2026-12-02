@@ -64,7 +64,12 @@ enum Backup {
             // 143 轮 A-4：sudo 首命令造目录 = root 属主——userData 路由的
             // backups/ 不 chown 则此后所有非 sudo 用户态写入 EACCES
             //（RuntimeConfig 142 P1 同病同修；Resources 同目录路由无此面）。
+            // 145 轮 P2 补全：createDirectory(intermediates) 一次建
+            // backups/<app> 整链，chown 只还叶子则父层 backups/ 仍 root
+            // 属主——非 sudo 用户态在 backups/ 下建目录照样 EACCES，要等
+            // 下一次 sudo 命令的 ensureUserDataDir 才自愈。父层一并归还。
             if directory.path.hasPrefix((userData ?? Config.userDataURL).path) {
+                RealUser.chownToRealUser(directory.deletingLastPathComponent())
                 RealUser.chownToRealUser(directory)
             }
         }

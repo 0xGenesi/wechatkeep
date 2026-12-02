@@ -74,6 +74,9 @@ enum UpdateGuard {
         guard markerExists else { return false }
         // 142 P3：不可读态不判失守（假「微信改回」告警根除）
         if statuses.contains(where: { $0.value == unreadableSentinel }) { return false }
+        // 145 轮 P3：键被删（<unset>）≠ 被改回 1——手动 defaults delete
+        // 复位域时旧逻辑照样报「微信已改回」，显示值与 verdict 同屏矛盾。
+        if statuses.contains(where: { $0.value == "<unset>" }) { return false }
         let toggles: Set<String> = ["SUEnableAutomaticChecks", "SUAutomaticallyUpdate"]
         return statuses.contains { toggles.contains($0.key) && !$0.guarded }
     }
@@ -136,7 +139,14 @@ enum UpdateGuard {
             let args = defaultsArgs(["write", domain, spec.key, "-bool", value])
             _ = Shell.run(args[0], Array(args[1...]))
         }
-        _ = Shell.run("/usr/bin/killall", ["-hup", "cfprefsd"])
+        // 145 轮 P3（143 A-8 同型门补全）：root 下 killall 无属主过滤会把
+        // -hup 打到全部已登录用户的 cfprefsd。委托语境按目标 uid 过滤，
+        // 与 PrivacyGuard.disable 同款；普通用户直跑本就限自身属主。
+        if geteuid() == 0, let dlg = consoleUserDelegation() {
+            _ = Shell.run("/usr/bin/killall", ["-u", dlg.uid, "-hup", "cfprefsd"])
+        } else {
+            _ = Shell.run("/usr/bin/killall", ["-hup", "cfprefsd"])
+        }
         // 按方向校验期望终态（108 轮修）：旧实现恒验 allGuarded（全 0）——
         // enable 成功写入后被报「未生效」，写被 cfprefd 丢弃（微信运行中）
         // 反被报成功，方向全反。

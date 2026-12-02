@@ -143,6 +143,7 @@ def find_newest_build(prober, fam, maxN, known):
     即命中；zsbai 领先（新 release 未入库，66 轮实测 33 个）在 known+1..+64；
     CDN-probe 先行入库后的滞后态在 known-1..-16。找不到 → None（诚实跳过）。
     """
+    find_newest_build.last_prober = prober
     order = [known] + list(range(known + 1, known + 65)) \
         + list(range(known - 1, known - 17, -1))
     for b in order:
@@ -153,10 +154,14 @@ def find_newest_build(prober, fam, maxN, known):
     return None
 
 
+find_newest_build.last_prober = None   # 145 P3：截断可诊断性（dead 状态外露）
+
+
 def cdn_probe(known, releases, seen):
     """CDN 线性探测主入口：返回 [(build, cdn_url, dotted_tag)]。
     路径①数字锚点优先（精确线信息）；否则路径②tag 定线 + X-搜索。"""
     prober = Prober()
+    find_newest_build.last_prober = prober   # 145 P3：dead 状态外露供截断诊断
 
     line = infer_line(releases)     # 路径①：老格式数字锚点
     if line is not None:
@@ -197,9 +202,17 @@ def cdn_probe(known, releases, seen):
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     flags = {a for a in sys.argv[1:] if a.startswith("--")}
+    # 145 轮 P3：无参裸 IndexError（traceback 而非 usage）——入参校验前置。
+    if len(args) < 2:
+        print(__doc__ or "usage: watch_new_builds.py <releases.json> <config.json> [--cdn-probe]",
+              file=sys.stderr)
+        return 2
     releases_path, config_path = args[0], args[1]
     with open(config_path) as f:
-        known = max(int(v["version"]) for v in json.load(f))
+        # 145 轮 P3：非数字 version（42530 等历史形态之外的手工条目）防御——
+        # int() 直崩；跳过并继续（known 取可解析者的最大值）。
+        known = max((int(v["version"]) for v in json.load(f)
+                     if str(v.get("version", "")).isdigit()), default=0)
     try:
         with open(releases_path) as f:
             releases = json.load(f)
@@ -226,8 +239,10 @@ def main() -> int:
             continue
         seen.add(build)
         # 第三字段 = release tag（营销版本号）——供流水线在 asset 失败时
-        # 构造官方 CDN 构建归档直链（xWeChatMac_universal_<tag>_<build>.dmg）
-        out.append(f"{build} {dmg} {tag}")
+        # 构造官方 CDN 构建归档直链（xWeChatMac_universal_<tag>_<build>.dmg）。
+        # 145 轮 P2：dmg 空串会让流水线 read 的 DMG_URL 吃进 tag（IFS 折叠），
+        # CDN 回落分支变死路——空 asset 输出占位「-」，workflow 按「-」判回落。
+        out.append(f"{build} {dmg or '-'} {tag}")
 
     probe_rows = []
     if "--cdn-probe" in flags:
@@ -236,7 +251,13 @@ def main() -> int:
             print("cdn-probe: 无可用锚点（无 tag/数字 DestVersion），本轮跳过探测",
                   file=sys.stderr)
         else:
-            print(f"cdn-probe: {note} known={known}", file=sys.stderr)
+            # 145 轮 P3：预算耗尽/网络层死亡时扫描被静默截断——「确无新构建」
+            # 与「没扫完」不可区分 = day-0 漏报形态（270131/132 同族）。显式报。
+            prober_note = ""
+            if find_newest_build.last_prober is not None:
+                if find_newest_build.last_prober.dead:
+                    prober_note = "（⚠ 探测预算耗尽或 CDN 连续不可达——本轮扫描可能不完整，非「确无新构建」）"
+            print(f"cdn-probe: {note} known={known}{prober_note}", file=sys.stderr)
             for build, url, dotted in found:
                 # 探测行必须排在 release 行之前：流水线「?」点分行解析到
                 # ≤ known 即 break（其后 release 只会更旧），追加在末尾的

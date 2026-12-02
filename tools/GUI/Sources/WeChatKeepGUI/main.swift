@@ -39,16 +39,57 @@ let overallText: [String: String] = [
     "unprotected": "⛔️ 未防护",
 ]
 
+/// 带期限的管道读（145 轮 P2）：doctor 挂死时不再永久阻塞——阻塞式
+/// readDataToEndOfFile 放后台线程，限期轮询结果；期限到即返回已收字节
+/// （可能为空）。GUI 侧不 kill 子进程（进程表留尾可由用户重试自愈）。
+extension FileHandle {
+    func readDataToEndOfFile(deadline: TimeInterval) -> Data {
+        final class Box {
+            let lock = NSLock()
+            var data = Data()
+            var done = false
+        }
+        let box = Box()
+        let thread = Thread {
+            let d = self.readDataToEndOfFile()
+            box.lock.lock(); box.data = d; box.done = true; box.lock.unlock()
+        }
+        thread.name = "wxkeep-gui-doctor-read"
+        thread.start()
+        let until = Date().addingTimeInterval(deadline)
+        while Date() < until {
+            box.lock.lock(); let done = box.done; box.lock.unlock()
+            if done { break }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        box.lock.lock(); defer { box.lock.unlock() }
+        return box.data
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    var cliPath: String {
-        if let p = ProcessInfo.processInfo.environment["WXKEEP_GUI_CLI"] { return p }
+    /// CLI 定位顺序（145 轮 P1 修）：环境变量 → 可执行文件同目录 →
+    /// Apple Silicon brew 默认位（/opt/homebrew/bin，2020 后全部 Mac 的
+    /// brew 前缀）→ Intel brew 位。此前缺 /opt/homebrew = 最常见安装形态
+    /// 下 GUI 永远读不到 CLI。
+    var cliCandidates: [String] {
+        var out: [String] = []
+        if let p = ProcessInfo.processInfo.environment["WXKEEP_GUI_CLI"] { out.append(p) }
         let beside = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
             .appendingPathComponent("wxkeep").path
-        if FileManager.default.isExecutableFile(atPath: beside) { return beside }
-        return "/usr/local/bin/wxkeep"
+        out += [beside, "/opt/homebrew/bin/wxkeep", "/usr/local/bin/wxkeep"]
+        return out
     }
+    lazy var cliPath: String = {
+        cliCandidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+            ?? cliCandidates.last!
+    }()
     var lastReport: DoctorReport?
+    let doctorQueue = DispatchQueue(label: "wxkeep.gui.doctor", qos: .userInitiated)
+    /// doctor 子进程挂死收口（141 轮 CLI 侧同款教训对齐到 GUI：无超时的
+    /// readDataToEndOfFile 会让菜单展开永久挂住）。
+    let doctorTimeout: TimeInterval = 15
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -59,10 +100,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh(nil)
     }
 
+    /// 145 轮 P2：refresh 改后台队列 + 主线程回 UI——菜单展开回调里同步
+    /// waitUntilExit 会让每次点图标 UI 冻结到 doctor 跑完（doctor 内部跑
+    /// codesign/spctl/崩溃扫描，秒级）；先渲染 lastReport 旧值再异步刷新。
     @objc func refresh(_ sender: Any?) {
-        let report = runDoctor()
-        lastReport = report
-        rebuildMenu(report)
+        if let r = lastReport { rebuildMenu(r) }
+        doctorQueue.async { [weak self] in
+            guard let self else { return }
+            let report = self.runDoctor()
+            DispatchQueue.main.async {
+                self.lastReport = report
+                self.rebuildMenu(report)
+            }
+        }
     }
 
     func runDoctor() -> DoctorReport? {
@@ -73,9 +123,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
         do { try p.run() } catch { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        // 有 JSON 即信任（145 轮 doctor 退出码合同：非零=需处置信号面，
+        // 报告本身仍然有效——退出码只作状态图标诊断，不再吞报告）。
+        let data = pipe.fileHandleForReading.readDataToEndOfFile(deadline: doctorTimeout)
         p.waitUntilExit()
-        guard p.terminationStatus == 0 else { return nil }
+        if data.isEmpty { return nil }
         return DoctorReport(json: data)
     }
 
@@ -86,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let r = report else {
             menu.addItem(withTitle: "无法读取 wxkeep（doctor --json 失败）", action: nil, keyEquivalent: "")
             menu.addItem(withTitle: "CLI 路径：\(cliPath)", action: nil, keyEquivalent: "")
+            menu.addItem(withTitle: "微信不在 /Applications？请用终端：wxkeep doctor --app <路径>", action: nil, keyEquivalent: "")
             menu.addItem(.separator())
             menu.addItem(withTitle: "重试", action: #selector(refresh(_:)), keyEquivalent: "r").target = self
             menu.addItem(quitItem())
@@ -134,14 +187,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func runInTerminal(_ sender: Any?) {
         guard let cmd = lastReport?.nextCommand else { return }
-        let script = "tell application \"Terminal\"\nactivate\ndo script \"\(cmd.replacingOccurrences(of: "\"", with: "\\\""))\"\nend tell"
+        // 145 轮 P3：转义序——反斜杠先替换（AppleScript 字面量的转义字符），
+        // 再替换双引号。只替引号会在处方含 `\` 时改变脚本语义。
+        let escaped = cmd
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let script = "tell application \"Terminal\"\nactivate\ndo script \"\(escaped)\"\nend tell"
         if let appleScript = try? NSAppleScript(source: script) {
             var err: NSDictionary?
             appleScript.executeAndReturnError(&err)
         }
     }
 
-    // 菜单展开前自动刷新一次（状态永不过期）
+    // 菜单展开前先渲染上次报告并异步刷新（145 轮 P2：不再阻塞 UI 线程）
     func menuWillOpen(_ menu: NSMenu) { refresh(nil) }
 }
 

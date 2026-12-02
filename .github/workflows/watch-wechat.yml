@@ -87,7 +87,9 @@ jobs:
             fi
             echo "## 新微信构建 $BUILD — 自动定位结果" >> /tmp/report.md
             if [ -z "$ALREADY_MOUNTED" ]; then
-              if [ -z "$DMG_URL" ]; then
+              # 145 轮 P2 对齐：脚本端空 asset 现输出占位「-」（空串会让 read
+              # 的 IFS 折叠把 TAG 吃进 DMG_URL，本回落分支变死路）。
+              if [ -z "$DMG_URL" ] || [ "$DMG_URL" = "-" ]; then
                 DMG_URL="https://dldir1v6.qq.com/weixin/Universal/Mac/xWeChatMac_universal_${TAG}_${BUILD}.dmg"
                 echo "- zsbai 归档无 dmg asset，改用官方 CDN 构建归档直链" >> /tmp/report.md
               fi

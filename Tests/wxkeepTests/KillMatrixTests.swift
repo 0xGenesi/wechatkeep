@@ -314,8 +314,10 @@ struct KillMatrixTests {
                 "\(label): 未死于 SIGKILL（reason=\(killed.reason.rawValue) status=\(killed.status)）——缝未触发或被吞")
 
         // ② 尸体盘面合法性；③ doctor 只读判读；④ restore 收敛 == pristine；
+        // 145 轮 doctor 退出码合同：kill 场景的判读态（mixed/签名失效）本就
+        // 是「需处置」信号面——此处 doctor 是只读取数，退出码不参与断言。
         try assertLegalSites(label, rig: rig)
-        _ = try runCLI(doctorArgs(rig), env: baseEnv(rig))
+        _ = try runCLI(doctorArgs(rig), env: baseEnv(rig), expectExit0: false)
         _ = try runCLI(restoreArgs(rig), env: baseEnv(rig))
         let afterRestore = try siteHexMap(rig)
         for (site, hex) in Self.pristineMap {

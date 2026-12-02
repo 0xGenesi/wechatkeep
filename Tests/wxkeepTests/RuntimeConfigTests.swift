@@ -142,27 +142,35 @@ struct RuntimeConfigTests {
 
     /// funcSize 数据契约（77 续②补 16 行；⑫zsbai 三构建回填至 22 行；
     /// 123 轮 4.2.0 线补齐至 44 行；135 轮补 270352 至 46 行；139 轮补
-    /// 270353+270385-389 至 56 行；143 轮补 270390 至 58 行）：带门行值域
-    /// 合法、家族值分代恒定（主代 x64=5216/arm64=4380；270389/270390
-    /// 变代 x64=5184/arm64=4452——parse 函数体形变代，与 gen4 store 位
-    /// +0x28 平移同源，pristine 切片三重校验派生——hook_off 必为
-    /// FUNCTION_STARTS 起点、切片 UUID 与行一致、距离=到下一函数起点）。
+    /// 270353+270385-389 至 56 行；143 轮补 270390 至 58 行；145 轮补
+    /// 270601/270604 至 62 行）：带门行值域合法、家族值分代恒定（主代
+    /// x64=5216/arm64=4380；gen4 变代 270389/270390 x64=5184/arm64=4452；
+    /// gen5 变代 270601/270604 x64=3472/arm64=2608——4.2.1 函数体大重排
+    /// x64 序言变代 554889E541574156415453，pristine 切片三重校验派生——
+    /// hook_off 必为 FUNCTION_STARTS 起点、切片 UUID 与行一致、距离=到
+    /// 下一函数起点）。
     @Test func knownHooksFuncSizeContract() {
         let gated = RuntimeConfig.knownHooks.filter { $0.func_size != nil }
-        #expect(gated.count == 58, "本地有 pristine 切片的 29 构建 × 双架构应全带门")
+        #expect(gated.count == 62, "本地有 pristine 切片的 31 构建 × 双架构应全带门")
         let inRange = gated.allSatisfy { row in
             let v = row.func_size!
             return v > 0 && v <= 1 << 21
         }
         #expect(inRange, "C 侧 func_size 门值域（0, 2MB]")
-        // 分代家族锁：主代值恒定；变代值只许出现在 270389/270390（gen4 代）
+        // 分代家族锁：主代值恒定；gen4 变代值只许出现在 270389/270390；
+        // gen5 变代值只许出现在 270601/270604（4.2.1 线）
         let x64 = gated.filter { $0.arch == "x86_64" }
         let arm64 = gated.filter { $0.arch == "arm64" }
-        let mainGen = gated.filter { $0.build != "270389" && $0.build != "270390" }
+        let mainGen = gated.filter { !["270389", "270390", "270601", "270604"].contains($0.build) }
         let gen4 = gated.filter { $0.build == "270389" || $0.build == "270390" }
+        let gen5 = gated.filter { $0.build == "270601" || $0.build == "270604" }
         #expect(mainGen.allSatisfy { $0.func_size == ($0.arch == "x86_64" ? 5216 : 4380) })
         #expect(gen4.allSatisfy { $0.func_size == ($0.arch == "x86_64" ? 5184 : 4452) })
-        #expect(x64.count == 29 && arm64.count == 29)
+        #expect(gen5.allSatisfy { $0.func_size == ($0.arch == "x86_64" ? 3472 : 2608) })
+        // gen5 x64 序言变代锁（叶子化：push r13/r15 消失）
+        #expect(gen5.filter { $0.arch == "x86_64" }.allSatisfy {
+            $0.expected == "554889E54157415641545348" })
+        #expect(x64.count == 31 && arm64.count == 31)
         let builds = Set(gated.map { row in row.build })
         let want: Set<String> = ["270094", "270097", "270099",
                                  "270100", "270101", "270102",
@@ -174,7 +182,9 @@ struct RuntimeConfigTests {
                                  "270345", "270346", "270348", "270349",
                                  "270350", "270351", "270352",
                                  "270353", "270385", "270386", "270387", "270389",
-                                 "270390"]
+                                 "270390",
+                                 // 4.2.1 线（145 轮 day-0，gen5 代）
+                                 "270601", "270604"]
         #expect(builds == want)
     }
 
@@ -221,11 +231,11 @@ struct RuntimeConfigTests {
 
     @Test func knownHooksTableContract() {
         let rows = RuntimeConfig.knownHooks
-        #expect(rows.count == 80, "4.1.15 全家族（除未发布 270087/092）+ 270131-135 + 4.2.0 线 270340-353+270385-390（139 轮五构建+143 轮 270390）× 双架构")
+        #expect(rows.count == 84, "4.1.15 全家族（除未发布 270087/092）+ 270131-135 + 4.2.0 线 270340-353+270385-390（139 轮五构建+143 轮 270390）+ 4.2.1 线 270601/270604（145 轮 gen5 day-0）× 双架构")
         // 每构建恰好双架构各一行
         var byBuild: [String: Set<String>] = [:]
         for row in rows { byBuild[row.build, default: []].insert(row.arch) }
-        #expect(byBuild.count == 40)
+        #expect(byBuild.count == 42)
         #expect(byBuild.values.allSatisfy { $0 == ["x86_64", "arm64"] })
         // UUID 唯一 + 形制（dylib uuid_str_valid：36 字符连字符小写 hex）
         let uuids = rows.map(\.uuid)

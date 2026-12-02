@@ -144,6 +144,13 @@ enum EntrySlot {
             .filter { $0 > seg.fileoff }
             .min() ?? UInt64(image.data.count)
         let segFileEnd = min(nextFileOff, UInt64(image.data.count))
+        // 145 轮 P3（111 轮 L3⑤ 的同型门补全）：detectPatched/scanTrampolines
+        // 都有 fileoff ≤ Int.max 门，写侧 planArm64 漏挂——病态段表在
+        // Int(seg.fileoff) 处直接 trap（runtime install 预检段崩死、journal
+        // 残留）。与姊妹函数同款：先拒病态，抛 dataSegmentNotFound。
+        guard seg.fileoff <= UInt64(Int.max) else {
+            throw EntrySlotError.dataSegmentNotFound
+        }
         let padStart = max(lastEnd, Int(seg.fileoff))
         let pad = Int(segFileEnd) - padStart
         guard pad >= 16 + slotIndex * 8 else {

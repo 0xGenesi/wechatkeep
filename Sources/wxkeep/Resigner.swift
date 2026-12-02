@@ -70,6 +70,13 @@ enum Resigner {
         func resignPlist(for url: URL) -> [String: Any]? {
             entries.first { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }?.resignPlist
         }
+        /// 145 轮 P3：nil 双义（不在快照 / 在快照但无 entitlements）此前在
+        /// patchedBinaries 重签路径不可分——不在快照的二进制被 `--force
+        /// --sign -` 无 entitlements 静默剥权（#1038 事故的本因形态），且
+        /// drift 复查以 snapshot 为全集永不覆盖它。fail-closed 判别依据。
+        func contains(_ url: URL) -> Bool {
+            entries.contains { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }
+        }
     }
 
     /// Keys injected into every NON-EMPTY profile (idempotently):
@@ -181,9 +188,19 @@ enum Resigner {
                      snapshot.entries.count, snapshot.entries.filter { $0.plist != nil }.count))
 
         // 1. Patched nested binaries first, with their snapshotted profile.
+        //    145 轮 P3：不在快照内的对象 fail-closed 拒签——capture 的枚举
+        //    排除 Resources 下无扩展名可执行与全部符号链接，catalog binary
+        //    指向这类路径时旧逻辑静默无 entitlements 重签（剥权即 #1038
+        //    形态），drift 复查也不覆盖。拒绝并给出目录侧修法。
         for relative in patchedBinaries where !relative.isEmpty {
             let binary = URL(fileURLWithPath: app.path).appendingPathComponent(relative)
             guard binary.standardizedFileURL.path != app.standardizedFileURL.path else { continue }
+            guard snapshot.contains(binary) else {
+                throw ResignError.snapshotFailed(
+                    "patched binary \(relative) 不在签名快照内（capture 不枚举 Resources 下"
+                    + "无扩展名可执行与符号链接）——拒绝无 entitlements 重签（剥权风险）；"
+                    + "请核对 config 的 binary 字段或改用 bundle 内常规代码路径")
+            }
             try sign(binary: binary, entitlements: snapshot.resignPlist(for: binary))
         }
 

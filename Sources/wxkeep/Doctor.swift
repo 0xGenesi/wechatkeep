@@ -758,12 +758,15 @@ struct Doctor {
         }
         let started = record.startedAt
         // 事务属于旧构建而微信已自更新（123 轮体检 P3-8）：重跑 patch 会对新
-        // 构建报 unsupportedBuild——先 update-data；restore 收口不受影响。
+        // 构建报 unsupportedBuild——先 update-data。145 轮 P3 勘误：restore
+        // 收口**同样需要**当前构建的 catalog 条目（Engine.restore 第一行
+        // guard entry(build:)，catalog 外构建即 unsupportedBuild 失败）——
+        // 旧行「restore 收口不受影响」是不成立的因果承诺，处方改指 update-data。
         let buildDrift: [String] = {
             guard let cur = currentBuild, !cur.isEmpty, !record.build.isEmpty,
                   record.build != cur else { return [] }
             return ["ℹ︎ journal 属于构建 \(record.build) 而当前微信已是 \(cur)（事务后自更新）——"
-                    + "对新构建重打前先 `wxkeep update-data`；restore 收口不受影响"]
+                    + "先 `wxkeep update-data`（restore 收口与重打都需要新构建条目），再 restore/patch"]
         }()
         let revokePatched = gatingStates["revoke"] == "patched"
             || gatingStates["revoke-keeptip"] == "patched"

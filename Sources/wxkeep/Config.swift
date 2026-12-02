@@ -82,6 +82,9 @@ struct Config {
         case notFound(searched: [String])
         case malformed(String)
         case refusedSudoCwd(String)
+        /// 145 轮 P2：userData 安装位清单缺失（合法形态不存在——update-data
+        /// 四件套必同装）。独立成案给处方，不落 malformed 病句。
+        case manifestMissing(String)
 
         var description: String {
             switch self {
@@ -89,6 +92,9 @@ struct Config {
                 "config.json not found. Searched: \(searched.joined(separator: ", ")). "
                 + "Run `wxkeep update-data` to install the signed catalog, pass --config <path>, "
                 + "or place config.json next to the executable."
+            case .manifestMissing(let path):
+                "userData 数据目录的发布清单缺失（manifest.json/manifest.sig 被删或未装）: \(path)。"
+                + "该位置的 config 必须有 Ed25519 清单护航——运行 `wxkeep update-data` 重装签名数据包后重试。"
             case .malformed(let detail):
                 "config.json is malformed: \(detail)"
             /// 143 轮 B-P2-3：sudo 下隐式 cwd 拒载此前复用 malformed——文件
@@ -157,6 +163,13 @@ struct Config {
             let dir = URL(fileURLWithPath: path).deletingLastPathComponent()
             switch Manifest.verifyCollecting(directory: dir) {
             case .legacy:
+                // 145 轮 P2：userData 安装位不存在合法 legacy 态——update-data
+                // 四件套必同装 manifest，清单缺失即「验前删签」（用户可写目录
+                // rm 两件即绕过 Ed25519 硬门）。exe 侧（Cellar root 属主）保留
+                // 旧分发提示不阻塞。
+                if path.hasPrefix(Config.userDataURL.path) {
+                    throw LoadError.manifestMissing(path)
+                }
                 noteToStderr("note: no signed manifest next to \(path) — pre-v0.1.3 data or dev copy")
             case .invalid(let reason):
                 throw LoadError.malformed("manifest check FAILED for \(path): \(reason). "

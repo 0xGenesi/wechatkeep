@@ -376,6 +376,9 @@ extension Wxkeep {
         // 部分写入后失败（123 轮体检 P1 修）：字节已落盘——journal 必须保留，
         // 优先于底层错误类型判别（包装内的 PatchError 不是写前失败）。
         if error is Engine.PartialWriteFailure { return false }
+        // 备份段失败（145 轮 P2）：目标字节零写入——与 runtime install 路径
+        // 的备份段收口同语义，journal 不再残留假「中断」账。
+        if error is Engine.BackupSegmentFailure { return true }
         if error is Patcher.PatchError { return true }
         if let e = error as? Engine.EngineError {
             switch e {
@@ -2128,6 +2131,10 @@ extension Wxkeep {
                     // patchedBinaries 让重签覆盖（codeSigningCandidates 对
                     // /Resources/ 下的可执行文件不主动签名；漏掉 = 内核
                     // "Invalid Page" CS 击杀——95 轮副本实测三连崩根因）。
+                    // 145 轮：长操作预告（capture 全 bundle 逐对象 codesign -d
+                    // 可静默数十秒——patch/restore 的 "------ Resign ------" 头
+                    // 先例推广到 runtime install/remove）。
+                    print("------ Resign（capture 全 bundle 代码对象，最长数十秒）------")
                     try Resigner.resign(app: options.app,
                                         patchedBinaries: ["Contents/MacOS/WeChat",
                                                           "Contents/Frameworks/wxkeep_runtime.dylib",
@@ -2419,6 +2426,7 @@ extension Wxkeep {
                 let orphanNeedsResign = journalPendingAtStart
                     && Shell.run("/usr/bin/codesign", ["--verify", "--strict", options.app.path]).status != 0
                 if lcWasPresent || entryRestored || orphanNeedsResign {
+                    print("------ Resign（capture 全 bundle 代码对象，最长数十秒）------")
                     try Resigner.resign(app: options.app, patchedBinaries: resignTargets)
                     PatchJournal.markResigned()
                 }
@@ -2638,7 +2646,8 @@ extension Wxkeep {
             }
             if hostArch == .arm64 {
                 for r in results {
-                    print("  revokemsg-predicate(\"\(r.text)\") = \(r.returned ? 1 : 0)")
+                    // 145 轮 P3：skip 行不再印成 =0（与真返回 0 不可分）
+                    print("  revokemsg-predicate(\"\(r.text)\") = \(r.executed ? (r.returned ? "1" : "0") : "skip")")
                 }
                 if let failure = Verifier.verdictPredicate(results: results, spec: spec) {
                     throw ValidationError(String(describing: failure))
@@ -2651,7 +2660,8 @@ extension Wxkeep {
                         + "by strict verify — branch unconditional ⇒ revoke path unreachable)")
             } else {
                 for r in results {
-                    print("  isRevokemsg(\"\(r.text)\") = \(r.returned ? 1 : 0)")
+                    // 145 轮 P3：skip 行不再印成 =0（与真返回 0 不可分）
+                    print("  isRevokemsg(\"\(r.text)\") = \(r.executed ? (r.returned ? "1" : "0") : "skip")")
                 }
                 if let failure = Verifier.verdict(results: results, spec: spec, state: state) {
                     throw ValidationError(String(describing: failure))
@@ -2779,8 +2789,18 @@ extension Wxkeep {
             commandName: "update-data",
             abstract: "Fetch the latest signed patch catalog (day-0 support for new builds, no CLI upgrade needed)")
 
+        /// 145 轮（143 调研 #5 落地）：本地数据包安装——慢网/无网机器从
+        /// 有网机器拿到四件套目录后本地装。签名门与远端路径同一套硬门
+        /// （Ed25519 清单 + config 可解析预检），零新信任面。
+        @Option(name: .long, help: "从本地目录安装数据包（含 config/signatures/manifest 四件套；慢网出路，代替网络拉取）")
+        var file: String?
+
         mutating func run() throws {
-            try UpdateData.run()
+            if let file {
+                try UpdateData.runFromFile(file)
+            } else {
+                try UpdateData.run()
+            }
         }
     }
 
@@ -2847,6 +2867,24 @@ extension Wxkeep {
                 print(String(data: data, encoding: .utf8)!)
             } else {
                 print(Doctor.render(report))
+            }
+            // 145 轮（143 调研 #2 落地）：非零退出码 = 「需立即处置」信号面，
+            // 供脚本/GUI 无需解析文案即可判警。口径（有意收窄——普通状态值
+            // 不算错，unprotected/partial 是事实不是故障）：
+            //   journal != nil            残留未确认事务（可能半写，先收口）
+            //   signature_valid == false  启动必崩态（字节已改+陈旧签名）
+            //   overall == mixed          半套态
+            //   overall == unsupported_build  微信构建目录不识（数据待更新）
+            //   manifest == "invalid:…"   随包数据被改（供应链门拒绝面）
+            // watch 级提示（amfiRisk=watch、auditState=stale、崩溃报告）按
+            // 143 轮哲学不参与退出码。GUI 消费端已同轮改为「有 JSON 即信，
+            // 退出码仅作诊断」——合同见 README doctor 节与 GUI 源码注释。
+            if report.journal != nil
+                || report.signatureValid == false
+                || report.overall == Doctor.Overall.mixed
+                || report.overall == Doctor.Overall.unsupportedBuild
+                || report.manifest?.hasPrefix("invalid:") == true {
+                throw ExitCode(1)
             }
         }
     }

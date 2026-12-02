@@ -2401,6 +2401,45 @@ static int rewrite_replacemsg_inner(uint8_t *ptr, uint64_t size) {
                               kReplaceClose, sizeof(kReplaceClose) - 1);
 }
 
+/// 自发撤回判别（145 轮 P2 重锚定）：**提示内文起始**前缀比对「你撤回」，
+/// 与 rewrite_inner_with 的自发门同语义（旧实现已在此处正确锚定，hook 体
+/// 门却退化为整缓冲子串搜索——srcmsg 原文预览/昵称含「你撤回」的他撤
+/// 消息被误判自发，防撤回对该消息静默失效且无任何诊断信号）。
+/// 提示承载元素按 rewrite 同序（<content> 优先、<replacemsg> 备选），
+/// CDATA 包裹同款约束（闭合 ]]> 紧邻闭合标签）。两元素皆缺席（裸文本
+/// 形态/判别缝直喂 tip 文本）→ 对整缓冲起始做前缀比对（仍是锚定语义，
+/// 只认起始，不扫中段）。
+/// 返回 1=自发。
+static int is_self_revoke(uint8_t *ptr, uint64_t size) {
+    const struct { const char *open; size_t open_len; const char *close; size_t close_len; } tags[2] = {
+        { kContentOpen, sizeof(kContentOpen) - 1, kContentClose, sizeof(kContentClose) - 1 },
+        { kReplaceOpen, sizeof(kReplaceOpen) - 1, kReplaceClose, sizeof(kReplaceClose) - 1 },
+    };
+    for (int i = 0; i < 2; i++) {
+        uint8_t *open = find_bytes(ptr, size, tags[i].open, tags[i].open_len);
+        if (!open) continue;
+        uint8_t *inner = open + tags[i].open_len;
+        uint64_t remain = size - (uint64_t)(inner - ptr);
+        int cdata = 0;
+        if (remain >= kCdataLen && memcmp(inner, kCdataOpen, kCdataLen) == 0) {
+            inner += kCdataLen;
+            remain -= kCdataLen;
+            cdata = 1;
+        }
+        uint8_t *close = find_bytes(inner, remain, tags[i].close, tags[i].close_len);
+        if (!close) continue;
+        uint64_t inner_len = (uint64_t)(close - inner);
+        if (cdata) {
+            if (inner_len < 3 || memcmp(close - 3, "]]>", 3) != 0) continue;
+            inner_len -= 3;
+        }
+        if (inner_len < sizeof(kSelfNeedle) - 1) continue;
+        return memcmp(inner, kSelfNeedle, sizeof(kSelfNeedle) - 1) == 0;
+    }
+    if (size < sizeof(kSelfNeedle) - 1) return 0;
+    return memcmp(ptr, kSelfNeedle, sizeof(kSelfNeedle) - 1) == 0;
+}
+
 // ---------------------------------------------------------------------------
 // inline hook
 //   x86_64：入口 12B → movabs rax, hook; jmp rax；蹦床 = saved 12B +
@@ -2467,8 +2506,8 @@ __attribute__((used)) static void revoke_hook_body(void *const *args) {
             if (sso_head_kread(sso, &size, &ptr)) {   // 内核读版长串判定（123 轮 P0）
                 if (size >= 32 && size <= (1 << 20) && ptr >= (uint8_t *)0x10000
                     && sso_data_kread(ptr, size)) {   // 数据面内核探测（124 轮 P1）
-                    if (find_bytes(ptr, size, kSelfNeedle, sizeof(kSelfNeedle) - 1)) {
-                        g_self_skips++;   // 自发撤回：放行原生删除+原生提示（T5 F1）
+                    if (is_self_revoke(ptr, size)) {
+                        g_self_skips++;   // 自发撤回：放行原生删除+原生提示（T5 F1；145 P2 重锚定）
                     } else {
                         // V3-M2 克隆捕获必须先于 keep_message 清零（清零会把
                         // 我们要捕获的 newmsgid 数字改写成 0）。自发分支已在
@@ -4710,10 +4749,18 @@ int wxkeep_runtime_test_clone_rows(unsigned long long content_bytes,
     int saved = g_clone_message;
     g_clone_message = 1;
     // 合成 pair：inner 可读堆块（16B，内容无关——本缝不读其字段）或 0
+    // 145 轮 P3（测试缝分配纪律与生产同规）：malloc/calloc 失败返回错误码
+    // 而非裸解引用——OOM 注入下缝自身 SIGSEGV 会被误录为被测逻辑崩溃。
     uint64_t *inner_obj = NULL;
     uint64_t *pair = malloc(16);
+    if (!pair || (content_bytes > 0 && !(inner_obj = calloc(1, 16)))) {
+        free(pair);
+        if (rows) *rows = g_clone_rows;
+        if (skips) *skips = g_clone_skips;
+        if (objcaps) *objcaps = g_clone_obj_caps;
+        return -1;
+    }
     if (content_bytes > 0) {
-        inner_obj = calloc(1, 16);
         inner_obj[0] = 0xA11CE;
         pair[0] = (uint64_t)(uintptr_t)inner_obj;
     } else {
@@ -4738,8 +4785,14 @@ int wxkeep_runtime_test_clone_rows(unsigned long long content_bytes,
 int wxkeep_runtime_test_clone_svc(int vt_mismatch, int *rows) {
     uint64_t expect = 0x1000 + 0x9deeb48ULL;
     uint64_t *svc = malloc(16);
-    svc[0] = vt_mismatch ? (expect ^ 0x20) : expect;
     uint64_t *consumer = calloc(1, 0xb80 + 8);
+    uint64_t *pair = malloc(16);
+    if (!svc || !consumer || !pair) {
+        free(svc); free(consumer); free(pair);
+        if (rows) *rows = g_clone_rows;
+        return -1;
+    }
+    svc[0] = vt_mismatch ? (expect ^ 0x20) : expect;
     consumer[0xb78 / 8] = (uint64_t)(uintptr_t)svc;
     __atomic_store_n(&g_clone_caller_x19, (uint64_t)(uintptr_t)consumer,
                      __ATOMIC_RELEASE);
@@ -4749,7 +4802,6 @@ int wxkeep_runtime_test_clone_svc(int vt_mismatch, int *rows) {
     int before = g_clone_svc_hits;
     int saved = g_clone_message;
     g_clone_message = 1;
-    uint64_t *pair = malloc(16);
     pair[0] = 0;   // inner=0：走 skips 早退——clsvc 检查在早退之前（rows++ 后）
     void *args[6] = { (void *)0x1111, pair, (void *)0x2222, NULL, NULL, NULL };
     clone_hook_body(args);
@@ -5417,9 +5469,11 @@ int wxkeep_runtime_test_tip_len(void) {
 }
 
 /// 自发撤回判别缝（77 续㉘）：1=改写/清零门放行（非自发 XML），0=自发
-/// （「你撤回」needle 命中，原生行为）。锁死 F1 修复的判别器本体。
+/// （提示内文以「你撤回」起头，原生行为）。锁死 F1 修复的判别器本体。
+/// 145 轮 P2：与生产 hook 体同走 is_self_revoke（锚定语义——缝与生产
+/// 共电之前是两份实现，此处曾用整缓冲子串搜索锁住错误的判别器）。
 int wxkeep_runtime_test_keep_gate(const unsigned char *xml, unsigned long len) {
-    return find_bytes((uint8_t *)xml, len, kSelfNeedle, sizeof(kSelfNeedle) - 1) ? 0 : 1;
+    return is_self_revoke((uint8_t *)xml, (uint64_t)len) ? 0 : 1;
 }
 
 /// 热重载缝（77 续㉘）：按生产 maybe_reload_config 的应用面（仅策略键）

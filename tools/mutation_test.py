@@ -233,7 +233,14 @@ def run_tests(scratch):
     # 共享构建目录的变异结果两个方向都不可信（假存活=跑回退态旧件、
     # 假杀死=跑上一变异旧件）。全新 scratch 是唯一可靠隔离。
     cmd = TEST_CMD[:2] + ["--scratch-path", scratch] + TEST_CMD[2:]
-    r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=1800)
+    # 145 轮 P3：超时此前裸抛 TimeoutExpired——finally 还原变异正确但整个
+    # run 以 traceback 终止、剩余变异不跑。计为 WEDGE 同款第四态继续。
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=1800)
+    except subprocess.TimeoutExpired as e:
+        out = (e.stdout or b"").decode(errors="replace") + \
+              (e.stderr or b"").decode(errors="replace")
+        return -9, out + "\n[mutation] 测试 30min 超时（TimeoutExpired→WEDGE 态）", False
     out = r.stdout + r.stderr
     plugin_wedge = "plugin for module 'TestingMacros' not found" in out
     return r.returncode, out, plugin_wedge
@@ -329,6 +336,15 @@ def heal_and_abort_if_leaked():
 def main():
     heal_and_abort_if_leaked()
     wanted = set(sys.argv[1:])
+    # 145 轮 P3：打错变异 ID（如 m05）此前静默零变异跑完，末尾「杀灭率
+    # 0/0」无告警——显式报错退出。
+    if wanted:
+        known = {m[0] for m in MUTATIONS}
+        unknown = wanted - known
+        if unknown:
+            print(f"未知变异 ID: {', '.join(sorted(unknown))}。"
+                  f"可用: {', '.join(sorted(known))}", file=sys.stderr)
+            sys.exit(2)
     results = []
     sentinel_live = []   # (mid, path, old, new) 已 apply 的活跃变异
     for mid, path, old, new, desc in MUTATIONS:

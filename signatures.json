@@ -2167,6 +2167,16 @@
    "asm": "82000014",
    "binary": "Contents/Resources/wechat.dylib",
    "_comment": "4.2.0.53 (270389) 代：gen3 确认 store 位 +0x28 平移（+7A0→+7C8，指令字 0xF900E660 不变——函数体前段扩 0x28）；gen3 唯一命中 270385-387、gen4 唯一命中 270389（四构建互斥实测 2026-11-15）。"
+  },
+  "revoke_arm64_gen5": {
+   "arch": "arm64",
+   "anchor": "bytes:60060034",
+   "derive": "self",
+   "confirm": "bytes@+3D8:60E600F9:maskFFFFFFE0",
+   "expected": "60060034",
+   "asm": "33000014",
+   "binary": "Contents/Resources/wechat.dylib",
+   "_comment": "4.2.1 线（270601/270604，145 轮 gen5 定案）：函数体重排——isRevokemsg 转叶子形（movz/movk 四片构造 \"revokems\"，arm64re REVOKEME_HALVES 勘误后可扫），parse 函数整体平移（revoke 位点 0x4139260/0x413be60），守卫 cbz 变代 60060034（cbz w0,+0xCC），store 位 +0x3D8（指令字 F900E660 不变，newmsgid 字段 0x1C8 跨代恒定）。gen5 唯一命中 270601/270604、gen1-4 对 270601/270604 零命中、gen4 唯一命中 270390（双向互斥实测）。"
   }
  }
 }

@@ -71,7 +71,10 @@ class Arm:
                     if i + j >= n:
                         break
                     y = w[i + j]
-                    if (y & 0xFFC00000) != 0xF2800000:  # movk 64
+                    # 145 轮勘误（gen5 派生实证）：movk 的 hw 字段在 bits[22:21]，
+                    # 掩码 0xFFC00000 只覆盖 bits[31:22] 会把 hw=1/2/3 的 movk
+                    # 滤掉（bits[21] 不在掩码内）——须用 0xFF800000（bits[31:23]）。
+                    if (y & 0xFF800000) != 0xF2800000:  # movk 64
                         continue
                     hw = (y >> 21) & 3
                     imm = (y >> 5) & 0xFFFF
@@ -114,7 +117,9 @@ class Arm:
             page = ((self.ta + i * 4) & ~0xFFF) + (imm << 12)
             if page > 0x1000000000000:
                 continue
-            rn = (x >> 5) & 0x1F
+            # 145 轮勘误（gen5 派生实证）：ADRP 无 Rn 字段——bits[9:5] 是
+            # immhi 碎片，此前错当 Rn 与 ADD.Rn 配对 = 永远配不上（所有
+            # 「ADRP+ADD 零引用」结论作废）。配对寄存器 = Rd = bits[4:0]。
             rd = x & 0x1F
             for j in range(1, 5):
                 if i + j >= len(w):
@@ -123,7 +128,7 @@ class Arm:
                 # ADD Xd, Xn, #imm12 (64-bit, no shift): 0x91000000 | imm12<<10 | rn<<5 | rd
                 if (y & 0xFF800000) != 0x91000000:
                     continue
-                if (y >> 5) & 0x1F != rn:
+                if (y >> 5) & 0x1F != rd:   # ADD.Rn == ADRP.Rd
                     continue
                 a = page + ((y >> 10) & 0xFFF)
                 if a in tset:
@@ -131,7 +136,9 @@ class Arm:
         return out
 
 
-REVOKEME_HALVES = (0x6572, 0x6F76, 0x656B, 0x656D)   # "revokeme"
+REVOKEME_HALVES = (0x6572, 0x6F76, 0x656B, 0x736D)   # "revokems"（145 轮勘误：
+# 旧值尾半字 0x656D 是 "me"——真串 "revokems" 的第四 16 位半字（LE）是 "ms"=0x736D。
+# 4.2.1 线 isRevokemsg arm64 叶子形改用 movz/movk 四片构造，旧值恒零命中）
 REEDITRE_HALVES = (0x6572, 0x7469, 0x6465, 0x6572)   # "reeditre"
 
 

@@ -43,10 +43,11 @@ from backfill_expected import decompress_if_xz, run  # noqa: E402
 ASSET_FMT = ("https://github.com/zsbai/wechat-versions/releases/download/"
              "{tag}/WeChatMac-{tag}.dmg")   # 仅适用于无前缀点分 tag；其余走 API 真实 URL
 GHFAST = "https://ghfast.top/"
-# gh-proxy 优先：ghfast 长发作期每请求挂满 max-time（接受连接不回数据），
-# 8MiB 块 × 3 重试 × ~40 块 = 每 tag 空耗 ~15min。ghfast 恢复后可调回。
+# gh-proxy 单镜像（ghfast 移除）：ghfast 长发作期每请求挂满 max-time（接受
+# 连接不回数据），2026-12-02 再证全灭——gh-proxy 丢块场景已由 _chunked_download
+# 续传兜住（重跑即续传），空耗镜像无保留价值。ghfast 恢复后可调回。
 MIRRORS = [("https://gh-proxy.com/", 1 << 20),  # 2026-10-29 实测 ~480KB/s 聚合
-           (GHFAST, 8 << 20)]               # 快但间歇截断/全灭
+          ]
 CHUNK_WORKERS = 16
 CHUNK = 8 << 20  # 8MiB（ghfast 档；gh-proxy 档各自带块大小）
 
@@ -72,9 +73,12 @@ def asset_meta(tag):
     import urllib.request
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if not token:
-        r = sp.run(["gh", "auth", "token"], capture_output=True, text=True)
-        if r.returncode == 0:
-            token = r.stdout.strip()
+        try:
+            r = sp.run(["gh", "auth", "token"], capture_output=True, text=True)
+            if r.returncode == 0:
+                token = r.stdout.strip()
+        except FileNotFoundError:
+            pass        # gh 未安装：匿名限额继续（单 tag 通常够用）
     url = (f"https://api.github.com/repos/zsbai/wechat-versions/releases/tags/{tag}")
     headers = {"User-Agent": "wxkeep-zsbai"}
     if token:
@@ -149,23 +153,46 @@ def download(tag, dest):
 
 
 def _chunked_download(url, want_len, dest, chunk_size):
+    """分块下载（断点续传）：块文件落在按 URL 哈希定位的稳定目录，
+    已齐块跨进程复用——gh-proxy 偶发丢块（16 路并发下 3 连败，2026-12-02
+    实测 511 块丢 13）后重跑本工具即续传，500MB 进度不再作废。全齐后
+    拼装 + 截断校验；拼装成功清块目录（磁盘纪律）。"""
     chunks = [(i, min(i + chunk_size, want_len) - 1)
               for i in range(0, want_len, chunk_size)]
-    tmpdir = tempfile.mkdtemp(prefix="wxkeep-chunks-")
-    try:
+    tmpdir = os.path.join(tempfile.gettempdir(),
+                          "wxkeep-chunks-" + hashlib.sha256(
+                              url.encode()).hexdigest()[:16])
+    os.makedirs(tmpdir, exist_ok=True)
+    pending = []
+    for i, (s, e) in enumerate(chunks):
+        p = os.path.join(tmpdir, f"c{i}")
+        want = e - s + 1
+        if os.path.exists(p) and os.path.getsize(p) == want:
+            continue
+        if os.path.exists(p):
+            os.unlink(p)          # 半截块（前次中断）不可信，重取
+        pending.append((i, s, e, want))
+    if pending:
+        print(f"    {len(pending)}/{len(chunks)} 块待取（续传目录 {tmpdir}）",
+              flush=True)
         with ThreadPoolExecutor(max_workers=CHUNK_WORKERS) as ex:
             futs = {ex.submit(_fetch_range, url, s, e,
                               os.path.join(tmpdir, f"c{i}")): i
-                    for i, (s, e) in enumerate(chunks)}
-            ok = all(f.result() for f in futs)
-        if ok:
-            with open(dest, "wb") as out:
-                for i, _ in enumerate(chunks):
-                    out.write(open(os.path.join(tmpdir, f"c{i}"), "rb").read())
-            return os.path.getsize(dest) == want_len
-        return False
-    finally:
+                    for i, s, e, _ in pending}
+            if not all(f.result() for f in futs):
+                print("    部分块 3 连败——重跑本命令即续传", flush=True)
+                return False
+    else:
+        print(f"    全部 {len(chunks)} 块已在本地（续传命中），直接拼装",
+              flush=True)
+    with open(dest, "wb") as out:
+        for i, _ in enumerate(chunks):
+            with open(os.path.join(tmpdir, f"c{i}"), "rb") as f:
+                shutil.copyfileobj(f, out)
+    ok = os.path.getsize(dest) == want_len
+    if ok:
         shutil.rmtree(tmpdir, ignore_errors=True)
+    return ok
 
 
 def read_plist_defaults(plist, key, tries=4):
@@ -183,7 +210,8 @@ def read_plist_defaults(plist, key, tries=4):
 
 
 def mount_layout(dmg_path):
-    """→ (info, binaries) ；info=版本字段 dict，binaries={slot: fat_path}。"""
+    """→ (info, binaries, slots)；info=版本字段 dict，binaries={slot: fat_path}，
+    slots=extract_slices 产出（挂载生命周期内提取，卸载后路径即失效）。"""
     dmg_path = decompress_if_xz(dmg_path)
     mount = tempfile.mkdtemp(prefix="wxkeep-full-")
     r = run(["/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly",
@@ -191,7 +219,7 @@ def mount_layout(dmg_path):
     if r.returncode != 0:
         print(f"    hdiutil 失败: {r.stderr.strip()[:100]}")
         shutil.rmtree(mount, ignore_errors=True)
-        return None, None
+        return None, None, None
     try:
         app = res_dylib = fw_dylib = main_bin = None
         # 先定 app 再读 plist——plist 读取必须发生在全树 walk 之前：

@@ -12,7 +12,9 @@ enum PrivacyGuard {
 
     /// Keys to disable. Values verified against on-device prefs + community
     /// knowledge; "1" means reporting ON (bad) → we write "0".
-    /// Keys that don't exist in a given install are simply set — harmless.
+    /// 145 轮 P3 勘误：不存在（unset）的键**不写**（disable() 显式跳过，
+    /// 108 轮决策——微信内部对缺失键默认按关处理，强写制造无意义状态）。
+    /// 旧注释「simply set — harmless」与此相反，已按实现改正。
     static let keys: [(key: String, meaning: String)] = [
         ("SUSendProfileInfo", "Sparkle 更新遥测上报"),
         ("TencentDevTools", "开发者诊断通道"),

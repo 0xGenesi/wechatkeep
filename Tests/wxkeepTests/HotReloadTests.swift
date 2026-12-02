@@ -72,6 +72,44 @@ struct HotReloadTests {
         }
     }
 
+    /// 145 轮 P2 重锚定回归锁：整缓冲子串搜索形态的复发判别——他撤消息的
+    /// srcmsg 原文预览/内容含「你撤回」必须照常过门（走 keep/zero），
+    /// 只有提示承载元素（<content>/<replacemsg>）内文**起始**是「你撤回」
+    /// 才是自发。误判后果 = 防撤回对该消息静默失效（self-skip+1，无诊断）。
+    @Test func keepGateIsAnchoredToTipInnerStart() {
+        // 他撤：srcmsg 原文预览与 content 中段都含 needle，但两承载元素
+        // 内文起头都是他人昵称——旧整缓冲搜索会对两例误判自发。
+        let himXML = "<sysmsg type=\"revokemsg\"><revokemsg>"
+            + "<srcmsg>你撤回了啥？这是个测试消息</srcmsg>"
+            + "<replacemsg><![CDATA[\"王小明\" 撤回了一条消息]]></replacemsg>"
+            + "</revokemsg></sysmsg>"
+        let himContent = "<sysmsg type=\"revokemsg\"><revokemsg>"
+            + "<newmsgid>123456789</newmsgid><content>原文提到你撤回了啥，正文在此</content>"
+            + "<replacemsg>张三 撤回了一条消息</replacemsg>"
+            + "</revokemsg></sysmsg>"
+        // 自发：content 内文起始「你撤回」→ 0
+        let selfContent = "<sysmsg type=\"revokemsg\"><revokemsg>"
+            + "<newmsgid>987654321</newmsgid>"
+            + "<content>你撤回了一条消息</content>"
+            + "<replacemsg>你撤回了一条消息</replacemsg>"
+            + "</revokemsg></sysmsg>"
+        // 自发：replacemsg-only 备选形态（content 缺席）→ 0
+        let selfReplaceOnly = "<sysmsg type=\"revokemsg\"><revokemsg>"
+            + "<newmsgid>1</newmsgid>"
+            + "<replacemsg><![CDATA[你撤回了一条群公告]]></replacemsg>"
+            + "</revokemsg></sysmsg>"
+        for (xml, wantSelf, label) in [(himXML, false, "replacemsg 内文非起头（srcmsg 含 needle）"),
+                                       (himContent, false, "content 含 needle 非起头"),
+                                       (selfContent, true, "content 起头 needle"),
+                                       (selfReplaceOnly, true, "replacemsg-only 起头 needle")] {
+            let bytes = Array(xml.utf8)
+            let gate = bytes.withUnsafeBufferPointer {
+                wxkeep_runtime_test_keep_gate($0.baseAddress, UInt(bytes.count))
+            }
+            #expect(gate == (wantSelf ? 0 : 1), "锚定判别: \(label) (gate=\(gate))")
+        }
+    }
+
     /// 16 条实弹捕获全量回归：他人捕获全过门（判别器对真实负载零误伤）。
     @Test func keepGateAgainstAllLiveCaptures() throws {
         // var/wxarm 是 gitignored 的本机实弹捕获（CI 不在场）：目录缺失 = 空过

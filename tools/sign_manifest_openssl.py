@@ -18,7 +18,7 @@ staging 四件套即本工具产出。
   python3 tools/sign_manifest_openssl.py --key ... --root var/ab/t1     # 签署 staging 目录
 客户端校验：`wxkeep manifest` / tools/verify_manifest_openssl.sh（三方互证）。
 """
-import argparse, base64, hashlib, json, os, re, subprocess, sys, time
+import argparse, base64, hashlib, json, os, re, subprocess, sys, tempfile, time
 
 PROTECTED = ["config.json", "signatures.json"]
 PKCS8_PREFIX = bytes.fromhex('302e020100300506032b657004220420')
@@ -54,9 +54,18 @@ def main():
     # -rawin Ed25519，直接用原钥签名；不重建临时 PEM（源文件也不得出现
     # PEM 头字面量——CI 的私钥材料防泄漏门会拦，2026-10-26 实历）。
     pem_seed(args.key)
-    p = subprocess.run(['openssl', 'pkeyutl', '-sign', '-inkey', args.key,
-                        '-rawin', '-in', '/dev/stdin'],
-                       input=canonical, capture_output=True, check=True)
+    # openssl 4.1.0 起 pkeyutl 对 -in /dev/stdin 走 mmap，管道不可映射即
+    # 「failed to use memory-mapped file」（2026-12-02 实证）——落临时文件
+    # 再签，3.x 老路径同样兼容。
+    with tempfile.NamedTemporaryFile(delete=False) as tf:
+        tf.write(canonical)
+        to_sign = tf.name
+    try:
+        p = subprocess.run(['openssl', 'pkeyutl', '-sign', '-inkey', args.key,
+                            '-rawin', '-in', to_sign],
+                           capture_output=True, check=True)
+    finally:
+        os.unlink(to_sign)
     sig = base64.b64encode(p.stdout).decode()
     with open(os.path.join(root, 'manifest.json'), 'w') as f:
         json.dump(manifest, f, indent=1)

@@ -56,13 +56,21 @@ ARM64_GEN_KEEPTIP = {
     # gen4（137 轮 270389 定案）：函数体前段扩 0x28，store 位 +0x28 平移
     # （+7A0→+7C8），指令字 0xF900E660 不变；270390 实证延续 gen4。
     "revoke_arm64_gen4": (0x7C8, "60E600F9", "7FE600F9", "40100034", "82000014"),
+    # gen5（145 轮 4.2.1 线定案）：函数体重排，守卫 cbz 变代（60060034，
+    # cbz w0,+0xCC），store 位 +0x3D8（指令字/字段偏移恒定）；唯一命中
+    # 270601/270604，对 gen1-4 域零误命中（双向互斥实测）。
+    "revoke_arm64_gen5": (0x3D8, "60E600F9", "7FE600F9", "60060034", "33000014"),
 }
 
 REV_X64_EXPECTED = "554889E553504889FB"      # isRevokemsg 序言（家族恒定）
 # 2026-10-29：270152（4.1.15.72）isRevokemsg 换序言形态——SSO 检查前移
 # （554889E5 0FB607 A801…=movzx eax,[rdi];test al,1）。锚（imm64:revokems +
 # 唯一正调用者）与函数语义不变，expected 按实读即可（白名单防锚误命中）。
-REV_X64_FAMILY = {"554889E553504889FB", "554889E50FB607A8"}
+REV_X64_FAMILY = {"554889E553504889FB", "554889E50FB607A8",
+                  # 4.2.1 线（270601/270604，145 轮实弹人工复核入册）：叶子形
+                  # ——帧序言整体消失，SSO 检查（movzx+test+9 长度堆指针换位）
+                  # 前移到函数最前；movabs "revokemsg"+异或比较保持原语义。
+                  "0FB607A801740D4883"}
 REV_X64_ASM = "31C0C3909090909090"
 KEEPTIP_STORE_ASM = "4831C06690488983C8010000"
 STORE_TAIL = b"\x48\x89\x83\xc8\x01\x00\x00"  # mov [rbx+0x1C8],rax
@@ -70,9 +78,10 @@ STORE_TAIL = b"\x48\x89\x83\xc8\x01\x00\x00"  # mov [rbx+0x1C8],rax
 
 # locate_update* 依赖 capstone——系统 python 无此模块时 ImportError 会被
 # "not found" 分支误吞成「类不存在」假阴性（2026-10-29 实证：4.2.0 全部
-# update 条目被漏）。优先 venv 解释器。
-PY = ("/Users/0xgenesi/dev/github/wechatkeep/var/venv/bin/python3"
-      if os.path.exists("/Users/0xgenesi/dev/github/wechatkeep/var/venv/bin/python3")
+# update 条目被漏）。优先 venv 解释器。145 轮 P3：路径改相对 ROOT 推导
+# （硬编码 /Users/0xgenesi 换机即静默降级到系统 python——假阴性事故复燃面）。
+PY = (os.path.join(ROOT, "var/venv/bin/python3")
+      if os.path.exists(os.path.join(ROOT, "var/venv/bin/python3"))
       else sys.executable)
 
 
@@ -118,10 +127,14 @@ def ensure_thins(build, dotted, download, prune_dmg):
             die(f"无 {dmg}（--download 可自动拉取）")
         url = CDN_URL_FMT.format(dotted=dotted, build=build)
         print(f"  下载 {url}")
+        # 145 轮 P3：直写最终路径在中断时留下半截 dmg——下次 exists() 误信
+        # 半截件（挂载失败才暴露，且 sha 无对账）。走 .part + 完成后 rename。
+        part = dmg + ".part"
         with urllib.request.urlopen(
                 urllib.request.Request(url, headers={"User-Agent": "wxkeep"}),
-                timeout=1800) as r, open(dmg, "wb") as f:
+                timeout=1800) as r, open(part, "wb") as f:
             shutil.copyfileobj(r, f)
+        os.replace(part, dmg)
     dmg = decompress_if_xz(dmg)
     mount = tempfile.mkdtemp(prefix="wxkeep-mount-")
     r = sh(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mount, dmg])
@@ -236,12 +249,17 @@ def derive_update(x64thin, build):
     m = re.search(r"=== config\.json update target.*?===\s*(\{.*\})\s*$",
                   r.stdout, re.S)
     if m:
-        for e in json.loads(m.group(1))["entries"]:
-            entries.append({
-                "arch": "x86_64", "addr": e["addr"],
-                "expected": [e["expected"]], "asm": e["asm"],
-                "source": f"wxkeep:objc:{e['source'].split(':', 1)[1]}@{build}"})
-        return entries, None
+        # 145 轮 P3：子工具输出格式漂移此前裸 json.loads → traceback；降级
+        # 为 note（派生其余面继续），尾段附上供人工看。
+        try:
+            for e in json.loads(m.group(1))["entries"]:
+                entries.append({
+                    "arch": "x86_64", "addr": e["addr"],
+                    "expected": [e["expected"]], "asm": e["asm"],
+                    "source": f"wxkeep:objc:{e['source'].split(':', 1)[1]}@{build}"})
+            return entries, None
+        except (KeyError, ValueError) as err:
+            return None, f"update JSON 段解析失败（{err}），工具输出尾: {r.stdout[-200:]}"
     # 工具因 problems 退出（无 JSON 段）→ 只收形态良好的 ret 方法行
     for sel, imp, exp in re.findall(
             r"ret  (\S+)\s+imp 0x([0-9A-Fa-f]+) expected ([0-9A-F]+)(?!\s*<<<)", r.stdout):
@@ -356,6 +374,11 @@ def main():
 
     # revoke target（locate 已写 staging；读回并整形）
     located = json.load(open(staging))
+    # 145 轮 P3：locate 无产物（staging 空数组）此前 IndexError traceback；
+    # 定位失败是 day-0 的常见态（新签名代）——诚实 die 带方向。
+    if not located or not located[0].get("targets"):
+        die("locate 无产物（staging 为空/无 targets）——新签名代需人工分析"
+            "（见 docs/MAINTAINING.md 配方节）")
     rev_t = next((t for t in located[0]["targets"] if t["identifier"] == "revoke"), None)
     if rev_t:
         for e in rev_t["entries"]:
@@ -365,7 +388,10 @@ def main():
         # 白名单门已在 check_rev_x64_bytes 保证形态可信，实读即权威。
         dx = machutil.load_slice(x64thin, X64)
         for e in rev_t["entries"]:
-            if e.get("arch") == X64 and e.get("asm") == REV_X64_ASM:
+            # 145 轮勘误：entries 的 arch 是字符串 "x86_64"（locate/配方产物
+            # 形态），与 machutil.CPU_X86_64（cputype int 0x01000007）恒不等
+            # ——实读校正从未生效（270152 代的「已校正」实为手工拼 JSON）。
+            if e.get("arch") == "x86_64" and e.get("asm") == REV_X64_ASM:
                 off = machutil.va2off(dx, int(e["addr"], 16))
                 e["expected"] = [dx[off:off + 9].hex().upper()]
         targets.append(rev_t)

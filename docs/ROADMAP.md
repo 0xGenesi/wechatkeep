@@ -1,5 +1,71 @@
 ## 当前优先级队列（2026-10-28 增补；77 续⑰-㉕ 逆向系列后）
 
+> **145 轮（2026-12-02·4.2.1 线 day-0 全量适配 + 三路并行深审一次性收口 + 143 登记项四落地）**：
+> 用户令「读全源码 + 一次性全找出来 + 朝完美对齐」。**①day-0 全链**：watcher
+> PR#7 人工复核合并（270601/270604 revoke x64 首批）、PR#6 关闭（被取代）；
+> 官方 CDN 归档双源直链（xWeChatMac_universal_4.2.1.{9_270601,12_270604}.dmg，
+> sha256 与 zsbai API digest 恒等；watch X-搜索 known+64 窗口漏 +214 跳位的
+> 4.2.1 线——粗网格步 100 恰漏 270604，两处探测盲区 145 已修）；**gen5 RE
+> 定案**（4.2.1 函数体大重排：isRevokemsg arm64 转叶子形 movz/movk 四片构造
+> "revokems"——旧池加载/ADRP+ADD/指针槽全失效；「10 项锚零命中」后经专项
+> RE 攻坚破案=三工具 bug：arm64re find_adrp_add 把 ADRP immhi 碎片当 Rn 配对
+> 恒假、REVOKEME_HALVES 尾半字 "me" 应 "ms"、movk 掩码 0xFFC00000 滤掉 hw≥1
+> ——三处全修，修后直扫即中）；gen5 五元组 (0x3D8,60E600F9,7FE600F9,
+> 60060034,33000014) 双构建唯一命中/对 gen1-4 域零误命中双向互斥实测；
+> **x64 序言第三家族形态**（叶子化 0FB607A801740D4883，SSO 检查前移到函数
+> 最前——人工复核 movabs "revokemsg"+xor 语义后入白名单）+ **短跳守卫支持**
+> （84C074??，9 调用者重构后唯一邻域含 newmsgid 存储的守卫是短跳形）；
+> 全表面 58 条入目（revoke 3+keeptip 4+update 16 ×2 构建）；hooks 4 行
+> （gen5 代 fs x64=3472/arm64=2608、x64 序言变代 554889E541574156415453）
+> + knownHooksFuncSizeContract 三代家族锁扩充；L18 PASS（131 构建/25 指纹/
+> 2180 条目，gen5 指纹行+出处入表）。**事故两个**：merge_staging 曾把
+> var/staging 14 文件陈留（3.x 时代旧派生）一并混入→旧构建 keeptip 计数
+> x5→x9 污染（L18 INV5 漂移暴露，清 staging+git 还原+单文件重merge 根治
+> ——**陈留 staging 必须轮转清理**，143「隔离合并」靠人肉记性不可持续）；
+> derive 实读校正循环 arch 比对 int==字符串恒假（270152 起「已校正」实为
+> 手工拼 JSON——本轮修正后 4.2.1 x64 revoke expected 实读 0FB607A8…生效）。
+> **②三路并行深审**（管线核心/辅助命令+runtime/tools+GUI+测试），逐项
+> 人工复核全修：**P1×2**——GUI CLI 回退缺 /opt/homebrew/bin（ARM brew 默认
+> 位=最常见安装形态全盲）；watcher-PR 合并忘重签 manifest=随包数据全拒载
+> （CI WXKEEP_HASH_WARN=1 让带病合入无感，openssl 4.1 /dev/stdin mmap 拒签
+> 另修=临时文件落地）。**P2×10**：Signatures.load 缺 binary bundle 逃逸门
+> （135 Config.validate 同型门漏网）；catalog patch/restore 备份段失败不入
+> isPreWriteFailure（runtime 路径同型已修漏网，journal 假中断账）；userData
+> 装位清单缺失降级 legacy=rm 两件绕过 Ed25519 硬门（拒载+指回 update-data，
+> exe 侧 legacy 保留）；Backup.make chown 只还叶子（父链 backups/ root 残留
+> EACCES）；GUI 无 --app 通道/主线程同步 doctor 无超时；fetch_zsbai_full
+> mount_layout 元数不一致；watch 空 dmg 字段合同断裂（「-」占位+workflow
+> 对齐）；merge_staging 非原子写（tmp+os.replace+重签提醒固化进脚本）；
+> Formula v0.2.19 tag 未切 brew fetch 404（本轮 push 后切 tag 收口）；
+> runtime.m 自发撤回判别整缓冲子串搜索（srcmsg/昵称含「你撤回」的他撤消息
+> 静默失效——重锚定 is_self_revoke（提示承载元素内文前缀 memcmp，与
+> rewrite_inner_with 同语义）+ 判别缝共电 + 负控回归锁）。**P3 批**：
+> EntrySlot.planArm64 fileoff Int 强转 trap（111 同型门补全）；截断文件
+> not64BitMachO 病句（truncatedFile 独立案）；--signatures 显式路径缺失
+> 折 malformed 病句（notFound(searched:)）；缺架构切片静默 continue
+> （archSliceMissing 拒绝）；必败 run 先拷 340MB 备份+挤占 keep=3（探针
+> 区分确定不写）；patchedBinaries 无快照 nil entitlements 静默剥权
+> （fail-closed 拒签）；UpdateGuard killall 无 uid 过滤（143 A-8 同型门）+
+> rewritten <unset> 误判改回；DbKeys capture promote 缺 account 限位；
+> Verifier 全探针 skip 恒 PASS 反事实（executed 守门+skip 显式打印）；
+> doctor 构建漂移「restore 收口不受影响」假承诺；PrivacyGuard 头注释反实现
+> 勘误；runtime 测试缝 malloc 零检查；watch 预算耗尽静默截断/裸 IndexError/
+> isdigit 防御；derive .part 直写/venv 硬编码/空 staging IndexError/子工具
+> JSON 裸解析；mutation_test TimeoutExpired 裸抛/未知 ID 静默零跑。
+> **③143 登记项四落地**：doctor 非零退出码（口径=journal 残留/签名失效/
+> mixed/unsupported_build/manifest invalid 计 1，watch 级不参与；GUI 同轮
+> 改「有 JSON 即信」+README 合同节+KillMatrix 判读态 expectExit0 语义修）；
+> update-data --file 本地数据包（installVerified 公共尾段收敛双入口，签名门
+> 零新信任面）；长操作预告统一（runtime install/remove Resign 头+dbkeys
+> check 逐账号进度）；GUI 四修（homebrew 位/--app 提示/后台异步刷新+15s
+> 挂死收口/AppleScript 反斜杠转义）+README 过度承诺改诚实表述。
+> **④验证**：366 测全绿（+2：keepGate 重锚定负控锁/userData 清单硬门锁）；
+> runtime.m 双架构 clang 零警零错；L18 PASS；openssl 全链验签 ✓。
+> **登记下轮**：GUI 周期刷新/降级系统通知（omw 对等物）；dylib 备份出
+> bundle 路由（A-2(a) 设计变更）；`[✓]` 括号风格统一；输出全中文化；
+> 装机面（0.2.19 tag 切+runtime remove&&install+SMOKE 冒烟——本轮 push 后
+> 切 tag）；4.2.1 线 day-0 实弹（假 bundle patch/verify/restore + 真机）。
+
 > **144 轮（2026-11-20·用户升级窗支援 + sudo-cwd 门误伤修正）**：用户报
 > 微信（270135=4.1.15 旧版）搜索打不开、要求解除更新封锁自行升级后再补。
 > 处置：doctor 取证（三面封锁全在：字节 update 补丁/偏好层/runtime 注入；

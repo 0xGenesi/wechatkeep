@@ -94,15 +94,43 @@ enum UpdateData {
         if !missing.isEmpty {
             throw UpdateError.network("下载超时（30s）：" + missing.joined(separator: ", "))
         }
+        return try installVerified(collectedSource: workDir, source: "远端", print: print)
+    }
 
+    /// 本地数据包安装（145 轮 调研 #5 落地：慢网/无网出路——从有网机器
+    /// 拿到四件套目录后本地安装）。签名门与远端路径完全同套（Ed25519
+    /// 清单门天然覆盖本地包，零新信任面）；缺件/坏签/坏 JSON 同拒绝语义，
+    /// 「远端 config 不可解析拒装」预检同样生效——本地包不降低任何门槛。
+    @discardableResult
+    static func runFromFile(_ path: String, print: (String) -> Void = { Swift.print($0) }) throws -> URL {
+        let dir = URL(fileURLWithPath: (path as NSString).expandingTildeInPath,
+                      relativeTo: URL(fileURLWithPath: FileManager.default.currentDirectoryPath))
+            .standardizedFileURL
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else {
+            throw UpdateError.install("本地数据包目录不存在：\(dir.path)")
+        }
+        let missing = payload.filter {
+            !FileManager.default.fileExists(atPath: dir.appendingPathComponent($0).path)
+        }
+        if !missing.isEmpty {
+            throw UpdateError.install("数据包缺文件：\(missing.joined(separator: ", "))（四件套必须同装——清单门也过不了，但缺件先给更近的病因）")
+        }
+        return try installVerified(collectedSource: dir, source: "本地数据包", print: print)
+    }
+
+    /// 校验+安装公共尾段（远端下载与本地包两条入口收敛到同一硬门）：
+    /// Ed25519 清单门 → 远端/包内 config 可解析预检 → staging 换位安装。
+    /// 141 轮 P1-2 免竞窗语义保持：verifyCollecting 单次读入的内存字节
+    /// 喂给解析与安装（collected 全程只用这一份）。
+    @discardableResult
+    static func installVerified(collectedSource dir: URL,
+                                source: String, print: (String) -> Void) throws -> URL {
         // 2. 签名+哈希双重校验（硬门：不是 .verified 一律拒装）。
-        // 141 轮 P1-2：verifyCollecting 免竞窗——受保护文件与 manifest 双件
-        // 校验时刻单次读入内存，后续解析/安装一律用这批字节（验盘上 A、
-        // 装 B 的毫秒窗换文件攻击面 + 换位期间的工作目录盘读一并关死）。
-        var collected: [String: Data] = [:]
-        switch Manifest.verifyCollecting(directory: workDir) {
+        let collected: [String: Data]
+        switch Manifest.verifyCollecting(directory: dir) {
         case .verified(let files): collected = files
-        case .legacy: throw UpdateError.notVerified("远端缺 manifest（发布流水线异常）")
+        case .legacy: throw UpdateError.notVerified("\(source)缺 manifest（发布流水线异常/不完整包）")
         case .invalid(let r): throw UpdateError.notVerified(r)
         }
 
@@ -116,10 +144,10 @@ enum UpdateData {
         let remoteConfig: Config
         do {
             remoteConfig = try Config(data: collected["config.json"]
-                                        ?? Data(contentsOf: workDir.appendingPathComponent("config.json")),
+                                        ?? Data(contentsOf: dir.appendingPathComponent("config.json")),
                                       origin: "remote")
         } catch {
-            throw UpdateError.notVerified("远端 config.json 不可解析（发布流水线异常）：\(error.localizedDescription)")
+            throw UpdateError.notVerified("\(source) config.json 不可解析（发布流水线异常）：\(error.localizedDescription)")
         }
         let newCount = remoteConfig.versions.count
 
@@ -133,7 +161,7 @@ enum UpdateData {
         let dest = Config.userDataURL
         do {
             try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
-            try installStaged(from: workDir, to: dest, payload: payload, bytes: collected)
+            try installStaged(from: dir, to: dest, payload: payload, bytes: collected)
             // sudo 装数据时目录交还真实用户——普通用户的后续 update-data
             // 暂存/换位写不被 root 属主目录卡死。
             RealUser.chownToRealUser(dest)
@@ -141,7 +169,7 @@ enum UpdateData {
             throw UpdateError.install(error.localizedDescription)
         }
 
-        print("✓ 已安装最新补丁数据 → \(dest.path)")
+        print("✓ 已安装最新补丁数据（\(source)）→ \(dest.path)")
         if let o = oldCount {
             let n = newCount
             print("  catalog 构建：\(o) → \(n)\(n > o ? "（+\(n - o)）" : "")")

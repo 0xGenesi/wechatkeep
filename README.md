@@ -28,6 +28,8 @@ macOS 微信 3.x/4.x 防撤回工具链，**Apple Silicon + Intel 双架构**，
 brew trust 0xGenesi/tap
 brew install 0xGenesi/tap/wxkeep   # v0.2.16 起从源码构建（需 Command Line Tools，约几分钟）
 wxkeep update-data                 # 拉取最新补丁数据（day-0 跟进新微信构建）
+wxkeep update-data --file <目录>   # 本地数据包安装（慢网出路：从有网机器
+                                   # 拿到四件套目录后本地装；同一 Ed25519 硬门）
 ```
 
 生效最少三步：`brew install` → `sudo wxkeep patch`（update-data 随包已带
@@ -146,9 +148,16 @@ brew uninstall 0xGenesi/tap/wxkeep   # ③ 卸载 CLI 本体（可选）
 
 ## 状态一目了然（可选菜单栏面板）
 
-[tools/GUI/](tools/GUI/) 提供只读菜单栏面板：定期跑 `doctor --json`、图标
-随整体状态变色、`next_command` 一键复制——「无需记得检查」的放大器，不含
-任何提权操作。CLI 为主，GUI 可选。
+[tools/GUI/](tools/GUI/) 提供只读菜单栏面板：打开菜单时后台跑
+`doctor --json` 并按整体状态变色、`next_command` 一键复制——不含任何提权
+操作。CLI 为主，GUI 可选。（诚实注记：面板**不做后台周期刷新**——状态在
+菜单展开时刷新；需主动查看时点开菜单即可。）
+
+**doctor 退出码合同**（脚本/GUI 判警依据）：退出 0 = 状态面正常（含
+unprotected/partial 等事实态）；退出 1 = 「需立即处置」信号——journal
+残留、签名失效（启动必崩态）、mixed 半套态、构建不被目录识别、或随包
+数据清单校验失败。`doctor --json` 的报告在两种退出码下都完整有效
+（GUI 按「有 JSON 即信」消费，退出码仅作图标诊断）。
 
 ## 诚实的限制
 

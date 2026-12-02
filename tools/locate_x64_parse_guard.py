@@ -109,33 +109,40 @@ def main():
             tail = d[idx + 5:idx + 12]
             if tail[0:3] == b'\x84\xc0\x0f' and tail[3] == 0x84:
                 je_va = t_addr + (idx + 7 - t_off)          # 0F 84 本体（call_end+2）
-                guards.append((je_va, struct.unpack_from('<i', d, idx + 9)[0]))
+                guards.append((je_va, struct.unpack_from('<i', d, idx + 9)[0], 'rel32'))
             elif tail[0:3] == b'\x84\xc0\x74':
-                print(f'  跳过短跳形态守卫（call_end={t_addr + (idx + 5 - t_off):#x}）— 暂不支持')
+                # 145 轮：短跳形态支持（4.2.1 线 parse 守卫改用 je rel8——
+                # 9 调用者重构后唯一邻域含 newmsgid 存储的守卫是短跳形）。
+                # xor al,al 清零 ⇒ ZF=1 ⇒ je(74) 恒跳，与 rel32 形同语义。
+                je_va = t_addr + (idx + 7 - t_off)          # 74 本体（call_end+2）
+                guards.append((je_va, d[idx + 11], 'rel8'))
         pos = idx + 1
-    print(f'守卫形态站点(je): {[hex(g[0]) for g in guards]}')
+    print(f'守卫形态站点(je): {[(hex(g[0]), g[2]) for g in guards]}')
 
     # 3) 解析函数甄别：守卫邻域（前 0x800 / 后 0x4000）含 newmsgid 存储
     #    488983C8010000。不再依赖函数入口定位——270099 的懒初始化块会让
     #    入口边界启发式失配，固定窗口同样覆盖"守卫在函数头、存储在体内"。
     picked = None
-    for je_va, disp in guards:
+    for je_va, disp, form in guards:
         lo = je_va - 0x800 - t_addr + t_off
         hi = je_va + 0x4000 - t_addr + t_off
         if b'\x48\x89\x83\xc8\x01\x00\x00' in d[lo:hi]:
-            picked = (je_va, disp)
-            print(f'解析守卫: je@{je_va:#x}（邻域含 newmsgid 存储）✓')
+            picked = (je_va, disp, form)
+            print(f'解析守卫: je@{je_va:#x}（邻域含 newmsgid 存储）✓ 形态={form}')
             break
     if picked is None:
         raise SystemExit('未甄别出解析守卫（需人工分析，见 docs/related-tools-analysis.md）')
 
-    je_va, disp = picked
-    # 条目形态（v2，配合 expected 通配 DSL）：不翻 je→jmp（disp32 逐构建漂移，
+    je_va, disp, form = picked
+    # 条目形态（v2，配合 expected 通配 DSL）：不翻 je→jmp（位移逐构建漂移，
     # asm 无法静态化），改把守卫前的 test al,al(84C0) 换成 xor al,al(30C0)——
     # al 清零 ⇒ ZF=1 ⇒ je 恒跳，语义与翻转等价，且 asm/还原字节均与构建无关；
-    # expected 用 ???????? 通配吃掉 rel32，restore 只需写回 84C0 前缀。
+    # expected 用 ?? 通配吃掉位移字节，restore 只需写回 84C0 前缀。
     test_va = je_va - 2
-    expected = '84C00F84????????'                # test al,al; je rel32（disp32 通配）
+    if form == 'rel32':
+        expected = '84C00F84????????'            # test al,al; je rel32（disp32 通配）
+    else:
+        expected = '84C074??'                    # test al,al; je rel8（disp8 通配）
     asm = '30C0'                                 # xor al,al
     print(f'\n条目: addr={test_va:x}  expected={expected}  asm={asm}')
 

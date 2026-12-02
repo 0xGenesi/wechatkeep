@@ -78,6 +78,19 @@ enum Engine {
         var description: String { "\(underlying)" }
     }
 
+    /// 备份段（写前）失败：目标字节零写入。145 轮 P2——runtime install 路径
+    /// 自 143 轮起就在自家 catch 里收口 journal（备份段=写前，注释明言），
+    /// catalog patch/restore 路径的 Backup.make 抛错却落进 isPreWriteFailure
+    /// 的 false → journal 永久残留 → doctor 按「中断事故」开重跑处方，而
+    /// 引擎从未获得写入机会（备份失败恰是常见态：EACCES/ENOSPC）。包装后
+    /// CLI 单点判别即可与 runtime 路径同语义。
+    struct BackupSegmentFailure: Error, CustomStringConvertible {
+        let underlying: Error
+        var description: String {
+            "备份创建失败（未写入任何目标字节，可直接重试）：\(underlying.localizedDescription)。"
+        }
+    }
+
     /// 配方名 → catalog target identifier。现役配方全为 revoke*（signatures.json
     /// 的 SSOT），但 locate_update_x64 等工具产出的 update* 配方一旦并入
     /// signatures.json，硬编码 "revoke" 会把它们错标成变体域目标（silent 才应用、
@@ -388,23 +401,27 @@ enum Engine {
             for (relative, targets) in grouped.sorted(by: { $0.key < $1.key }) {
                 let binary = WeChatApp.binaryURL(app: app, relative: relative)
                 summary.lines.append("binary: \(relative) (\(targets.map(\.identifier).joined(separator: ", ")))")
-                let willWrite: (Config.PatchEntry, String) -> Bool = { entry, identifier in
-                    let inspections = (try? Patcher.inspect(binary: binary, entries: [entry], identifier: identifier)) ?? []
-                    // .patched 与 .ambiguous（归一化条目，asm∈expected）都表示
-                    // asm 字节已在盘上——Patcher.patch 判 alreadyPatched，不写。
-                    if let s = inspections.first?.state { return s != .patched && s != .ambiguous }
-                    return true
-                }
                 // Decide whether a backup is needed before mutating anything.
+                // 145 轮 P3：探针区分「确定不写」与「可能写」——inspect 抛错
+                // （recipe 解析失败/位点越界）= Phase-1 必拒该批，字节必未写，
+                // 备份纯浪费且每轮失败重试都产出新备份，把 keep=3 轮换里
+                // 成功事务的真备份挤出轮换（day-0 排障期反复 patch 放大）。
                 var needsBackup = false
                 for target in targets {
-                    if target.entries.contains(where: { willWrite($0, target.identifier) }) {
+                    let inspections = (try? Patcher.inspect(
+                        binary: binary, entries: target.entries,
+                        identifier: target.identifier)) ?? []
+                    // inspect 抛错/短账 = Phase-1 整批拒绝 → 该批确定不写
+                    guard inspections.count == target.entries.count else { continue }
+                    if inspections.contains(where: { $0.state != .patched && $0.state != .ambiguous }) {
                         needsBackup = true
                         break
                     }
                 }
                 if needsBackup && !dryRun {
-                    let backup = try Backup.make(binary: binary)
+                    let backup: URL
+                    do { backup = try Backup.make(binary: binary) }
+                    catch { throw BackupSegmentFailure(underlying: error) }
                     summary.lines.append("  backup: \(backup.lastPathComponent)")
                 }
                 for target in targets {
@@ -550,7 +567,9 @@ enum Engine {
                         || inspections.count != entries.count   // 检查不全 → 按会写处理（保守）
                 }
                 if willWrite {
-                    let backup = try Backup.make(binary: binary)
+                    let backup: URL
+                    do { backup = try Backup.make(binary: binary) }
+                    catch { throw BackupSegmentFailure(underlying: error) }
                     summary.lines.append("  backup: \(backup.lastPathComponent)")
                 }
             }

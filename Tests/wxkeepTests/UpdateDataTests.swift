@@ -12,7 +12,9 @@ final class UpdateDataTests {
     deinit { Config._userDataURLOverride = nil }
 
     @Test func userDataDirWinsOverBundledConfig() throws {
-        // cwd 无 config 的场景：用户数据目录优先于可执行文件旁的随包数据
+        // cwd 无 config 的场景：用户数据目录优先于可执行文件旁的随包数据。
+        // 145 轮 P2 后：装位 config 必须有可验签清单（硬门）——fixture 用
+        // 测试钥自签并临时换入 releasePublicKeyB64（发布私钥不在测试环境）。
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("wxkeep-ud-\(UUID().uuidString)")
         let userDir = tmp.appendingPathComponent("user")
         let exeDir = tmp.appendingPathComponent("bundled/bin")
@@ -20,12 +22,75 @@ final class UpdateDataTests {
         try FileManager.default.createDirectory(at: exeDir, withIntermediateDirectories: true)
         try #" [{"version":"888888","targets":[]}] "#.write(to: userDir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
         try #" [{"version":"777777","targets":[]}] "#.write(to: exeDir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+        // verifyCollecting 校验全部受保护文件（config+signatures 双件齐，
+        // 与 update-data 四件套同装语义一致）
+        try #"{"recipes":{}}"#.write(to: userDir.appendingPathComponent("signatures.json"), atomically: true, encoding: .utf8)
+        let key = Curve25519.Signing.PrivateKey()
+        try Self.signFixture(dir: userDir, key: key)
+        let originalKey = Manifest.releasePublicKeyB64
+        Manifest.releasePublicKeyB64 = key.publicKey.rawRepresentation.base64EncodedString()
+        defer {
+            Manifest.releasePublicKeyB64 = originalKey
+            try? FileManager.default.removeItem(at: tmp)
+        }
         Config._userDataURLOverride = userDir
         let emptyCwd = tmp.appendingPathComponent("empty")
         try FileManager.default.createDirectory(at: emptyCwd, withIntermediateDirectories: true)
         let cfg = try Config.load(explicit: nil, cwd: emptyCwd.path)
         #expect(cfg.versions.first?.version == "888888")
+    }
+
+    /// 145 轮 P2 回归锁：装位（userData）config 清单缺失 = 验前删签面——
+    /// 必须 manifestMissing 拒载并指回 update-data；exe 侧（随包）无清单
+    /// 仍是 legacy 提示后装载（旧分发的合法形态，行为不回退）。
+    @Test func userDataConfigWithoutManifestIsRefused() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("wxkeep-ud-\(UUID().uuidString)")
+        let userDir = tmp.appendingPathComponent("user")
+        let exeDir = tmp.appendingPathComponent("bundled/bin")
+        try FileManager.default.createDirectory(at: userDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: exeDir, withIntermediateDirectories: true)
+        try #" [{"version":"888888","targets":[]}] "#.write(to: userDir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+        try #" [{"version":"777777","targets":[]}] "#.write(to: exeDir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+        try #"{"recipes":{}}"#.write(to: userDir.appendingPathComponent("signatures.json"), atomically: true, encoding: .utf8)
+        Config._userDataURLOverride = userDir
+        defer { Config._userDataURLOverride = nil }
+        let emptyCwd = tmp.appendingPathComponent("empty")
+        try FileManager.default.createDirectory(at: emptyCwd, withIntermediateDirectories: true)
+        var refused = false
+        do { _ = try Config.load(explicit: nil, cwd: emptyCwd.path) }
+        catch let e as Config.LoadError {
+            if case .manifestMissing = e { refused = true }
+        }
+        #expect(refused, "装位 config 无清单必须 manifestMissing 拒载")
+        // 正对照：补齐可验签清单（测试钥自签）后同一目录装载恢复——拒载
+        // 是清单问题而非路径问题。
+        let key2 = Curve25519.Signing.PrivateKey()
+        try Self.signFixture(dir: userDir, key: key2)
+        let originalKey = Manifest.releasePublicKeyB64
+        Manifest.releasePublicKeyB64 = key2.publicKey.rawRepresentation.base64EncodedString()
+        defer { Manifest.releasePublicKeyB64 = originalKey }
+        let cfg = try Config.load(explicit: nil, cwd: emptyCwd.path)
+        #expect(cfg.versions.first?.version == "888888", "补齐有效清单后装位装载恢复")
         try? FileManager.default.removeItem(at: tmp)
+    }
+
+    /// 测试钥签发的 fixture manifest（manifest.json + manifest.sig）。
+    /// 全量受保护文件集（config+signatures）——verifyCollecting 对清单里
+    /// 缺任一件的形态按「清单缺少 X 的哈希」拒绝（与生产四件套同装对齐）。
+    private static func signFixture(dir: URL, key: Curve25519.Signing.PrivateKey) throws {
+        var files: [String: String] = [:]
+        for rel in Manifest.protectedFiles {
+            files[rel] = try Manifest.sha256(fileURL: dir.appendingPathComponent(rel))
+        }
+        let manifest = Manifest.LoadedManifest(schema: 1, generatedAt: "2026-12-02T00:00:00Z",
+                                               files: files)
+        let canonical = Manifest.canonicalData(manifest)!
+        let sig = try key.signature(for: canonical)
+        let obj: [String: Any] = ["schema": 1, "generated_at": "2026-12-02T00:00:00Z",
+                                  "files": manifest.files]
+        let json = String(data: try JSONSerialization.data(withJSONObject: obj), encoding: .utf8)!
+        try json.write(to: dir.appendingPathComponent("manifest.json"), atomically: true, encoding: .utf8)
+        try sig.base64EncodedString().write(to: dir.appendingPathComponent("manifest.sig"), atomically: true, encoding: .utf8)
     }
 
     /// 显式 --config 不存在必须即时报错：静默回落候选链 = 拿另一份目录的
@@ -266,12 +331,43 @@ final class UpdateDataTests {
         }
         try sig("from_user_dir").write(to: userDir.appendingPathComponent("signatures.json"), atomically: true, encoding: .utf8)
         try sig("from_bundled").write(to: exeDir.appendingPathComponent("signatures.json"), atomically: true, encoding: .utf8)
+        // verifyCollecting 校验全部受保护文件——装位需 config+signatures 双件齐
+        try #" [] "#.write(to: userDir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
         Config._userDataURLOverride = userDir
 
-        // 1) 安装位优先于随包数据（两处均无 manifest → legacy 提示后装载）
+        // 1) 安装位优先于随包数据。145 轮 P2 后：装位 signatures 无清单 =
+        // manifestMissing 拒载（update-data 四件套必同装，合法 legacy 态不
+        // 存在）——先给装位配可验签清单（测试钥临时换入发布钥缝）。
+        let goodKey = Curve25519.Signing.PrivateKey()
+        var goodFiles: [String: String] = [:]
+        for rel in Manifest.protectedFiles {
+            goodFiles[rel] = try Manifest.sha256(fileURL: userDir.appendingPathComponent(rel))
+        }
+        let sigManifest = Manifest.LoadedManifest(schema: 1, generatedAt: "2026-12-02T00:00:00Z",
+                                                  files: goodFiles)
+        let goodSig = try goodKey.signature(for: Manifest.canonicalData(sigManifest)!)
+        let goodObj: [String: Any] = ["schema": 1, "generated_at": "2026-12-02T00:00:00Z",
+                                      "files": sigManifest.files]
+        try String(data: JSONSerialization.data(withJSONObject: goodObj), encoding: .utf8)!
+            .write(to: userDir.appendingPathComponent("manifest.json"), atomically: true, encoding: .utf8)
+        try goodSig.base64EncodedString()
+            .write(to: userDir.appendingPathComponent("manifest.sig"), atomically: true, encoding: .utf8)
+        let originalKey = Manifest.releasePublicKeyB64
+        Manifest.releasePublicKeyB64 = goodKey.publicKey.rawRepresentation.base64EncodedString()
+        defer { Manifest.releasePublicKeyB64 = originalKey }
         let loaded = try Signatures.load(explicit: nil, cwd: emptyCwd.path)
         #expect(loaded.recipes["from_user_dir"] != nil, "安装位的 signatures 必须胜出")
         #expect(loaded.recipes["from_bundled"] == nil)
+
+        // 1b) 装位清单位被拆（rm manifest）→ manifestMissing 拒载（非 legacy）
+        try FileManager.default.removeItem(at: userDir.appendingPathComponent("manifest.json"))
+        try FileManager.default.removeItem(at: userDir.appendingPathComponent("manifest.sig"))
+        var refused = false
+        do { _ = try Signatures.load(explicit: nil, cwd: emptyCwd.path) }
+        catch let e as Signatures.LoadError {
+            if case .manifestMissing = e { refused = true }
+        }
+        #expect(refused, "装位 signatures 无清单必须 manifestMissing 拒载")
 
         // 2) 安装位出现清单但签名不符（无关键 = 篡改/不同源）→ 拒载
         let key = Curve25519.Signing.PrivateKey()

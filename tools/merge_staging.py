@@ -26,7 +26,13 @@ def merge(cfg, report):
     for path in sorted(glob.glob(
             os.path.join(args.staging_dir, "*.json"))):
         name = os.path.basename(path)
-        st = json.load(open(path))
+        # 145 轮 P3：坏 staging 文件此前毁掉整次合并（json.load 裸抛）——
+        # 单文件隔离 + 汇总（fetch_zsbai_full.py:313 故障隔离同款范式）。
+        try:
+            st = json.load(open(path))
+        except (OSError, ValueError) as e:
+            print(f"  ⚠ 跳过坏 staging 文件 {name}: {e}")
+            continue
         if "build" not in st:
             # 单 target 文件（<build>.<family>.<arch>.json，locate_*/几何派生
             # 的裸 target 对象）→ 包装成整建形态；其余点号文件 = 验证分组，跳过
@@ -90,9 +96,17 @@ if __name__ == "__main__":
     shutil.copy(args.config, bak)
     # 备份轮换 keep=3（111 轮：与 Backup.swift / locate --append 同款——
     # 此前无轮换，仓库根目录已堆积 7 份 .bak.*）
-    import glob
     baks = sorted(glob.glob(args.config + ".bak.*"))
     for old in baks[:-3]:
         os.remove(old)
-    json.dump(cfg, open(args.config, "w"), indent=1, ensure_ascii=False)
-    print(f"已写回 {args.config}（备份 {os.path.basename(bak)}）")
+    # 145 轮 P2：SSOT 数据文件走原子写（tempfile+os.replace，与 Swift 侧
+    # SafeWrite 同款纪律）——磁盘满/进程被杀留下的半截 config.json 此前
+    # 会连 manifest 门一起烂（半截哈希必失配）。
+    tmp = args.config + ".tmp.merge"
+    with open(tmp, "w") as f:
+        json.dump(cfg, f, indent=1, ensure_ascii=False)
+    os.replace(tmp, args.config)
+    print(f"已写回 {args.config}（备份 {os.path.basename(bak)}；原子写）")
+    # MAINTAINING.md 正序要求固化进脚本：改 config 后必须重签清单，
+    # 否则 Ed25519 门拒载随包数据（145 轮 watcher-merge 忘签事故同款）。
+    print("下一步：python3 tools/sign_manifest_openssl.py --key keys/release.key 重签清单")

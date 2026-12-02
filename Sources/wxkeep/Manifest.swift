@@ -16,8 +16,13 @@ import CryptoKit
 /// 用户显式 `--config` 指定的文件是用户自己的选择，不做门。
 enum Manifest {
     /// 与 keys/release.pub 同源的 Ed25519 公钥（raw 32 字节，base64）。
-    /// 轮换密钥 = 换此常量 + keys/release.pub + 重发版。
-    static let releasePublicKeyB64 = "BVnWvvWOEZNzMtr1oheBh4Oamd8F13W9/6RDFV7J5TU="
+    /// 轮换密钥 = 换此值 + keys/release.pub + 重发版。
+    /// 145 轮：let → nonisolated(unsafe) var（测试注入缝，与
+    /// Config._userDataURLOverride 同款纪律）——userData 清单硬门后，装位
+    /// 测试需要可验签的 fixture 清单，发布私钥不在测试环境（CI 私钥材料
+    /// 防泄漏门）。生产路径恒为发布钥。
+    nonisolated(unsafe) static var releasePublicKeyB64 =
+        "BVnWvvWOEZNzMtr1oheBh4Oamd8F13W9/6RDFV7J5TU="
 
     static let protectedFiles = ["config.json", "signatures.json"]
 

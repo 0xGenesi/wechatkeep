@@ -56,16 +56,28 @@ struct Signatures: Codable {
     var recipes: [String: RecipeSpec]
 
     enum LoadError: Error, CustomStringConvertible {
-        case notFound
+        /// 145 轮：payload 化——隐式候选链落空带搜索清单，显式路径不存在
+        /// 带路径（此前后者折进 malformed 产出「malformed: not found」病句）。
+        case notFound(searched: [String])
         case malformed(String)
         /// 144 续：sudo-cwd 误伤修正的同型面——文件没坏却被冠 malformed
         /// 会把用户引向重建数据的错误方向，独立成案并给处方。
         case refusedSudoCwd(String)
+        /// 145 轮 P2：userData 安装位清单缺失（update-data 四件套必同装，
+        /// 合法 legacy 态不存在）。
+        case manifestMissing(String)
 
         var description: String {
             switch self {
-            case .notFound: return "signatures.json not found (searched ./, user data dir, and next to the executable). "
-                + "Run `wxkeep update-data` to install the signed recipe catalog (config/signatures/manifest 三件套同装)."
+            case .notFound(let searched):
+                if searched.count == 1 {
+                    return "signatures.json not found at explicit path: \(searched[0]). "
+                        + "核对路径拼写后重试（显式指定不会回落候选链）。"
+                }
+                return "signatures.json not found (searched: \(searched.joined(separator: ", "))). "
+                    + "Run `wxkeep update-data` to install the signed recipe catalog (config/signatures/manifest 三件套同装)."
+            case .manifestMissing(let path): return "userData 数据目录的发布清单缺失（manifest.json/manifest.sig 被删或未装）: \(path)。"
+                + "该位置的 signatures 必须有 Ed25519 清单护航——运行 `wxkeep update-data` 重装签名数据包后重试。"
             case .malformed(let d): return "signatures.json malformed: \(d)"
             case .refusedSudoCwd(let path): return "sudo 下拒绝隐式使用工作目录的 signatures.json（信任域原因）：\(path)。"
                 + "加 `--signatures <path>` 显式指定后重试；从 ~ 等非数据目录 cwd 跑则不会命中本门。"
@@ -100,13 +112,14 @@ struct Signatures: Codable {
         // 显式路径必须真实存在（108 轮修，与 Config.load 同规）：拼错的
         // --signatures 静默回落候选链 = verify/locate 拿旧份/别份 spec 静默
         // 跑（旧 spec 在新镜像上必错——见 searchOrder 注释）而无任何提示。
+        // 145 轮 P3：此前折进 malformed 产出「malformed: not found…」自相
+        // 矛盾病句——独立 notFound(searched:) 与 Config.load 同构。
         if let explicitPath, !FileManager.default.fileExists(atPath: explicitPath) {
-            throw LoadError.malformed(
-                "signatures.json not found at explicit path: \(explicitPath)")
+            throw LoadError.notFound(searched: [explicitPath])
         }
         let candidates = searchOrder(explicit: explicitPath, cwd: cwd, exePath: exePath)
         guard let path = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
-            throw LoadError.notFound
+            throw LoadError.notFound(searched: candidates)
         }
         // 供应链门（sudo 面，与 Config.load 同规）：root 语境下隐式命中
         // **字面 cwd 候选** 的 signatures = expected 基准可被工作目录内容
@@ -125,6 +138,12 @@ struct Signatures: Codable {
         if explicit == nil {
             switch Manifest.verifyCollecting(directory: URL(fileURLWithPath: path).deletingLastPathComponent()) {
             case .legacy:
+                // 145 轮 P2：userData 安装位不存在合法 legacy 态（update-data
+                // 四件套必同装）——清单缺失即「验前删签」，拒载给处方；与
+                // Config.load 同轮同款门（同型门同轮扫）。
+                if path.hasPrefix(Config.userDataURL.path) {
+                    throw LoadError.manifestMissing(path)
+                }
                 print("note: no signed manifest next to \(path) — pre-v0.1.3 data or dev copy")
             case .invalid(let reason):
                 throw LoadError.malformed("manifest check FAILED for \(path): \(reason). "
@@ -141,6 +160,17 @@ struct Signatures: Codable {
             // auto-locate 合成的条目绕过 Config 的校验直达 Patcher，坏数据
             // 会让 buildPlans 的 Data(hex:) 强解包 trap 而非报干净错误。
             for (name, spec) in signatures.recipes {
+                // binary bundle 逃逸门（145 轮 P2，135 轮 Config.validate 同型门
+                // 的漏网点）：auto-locate 合成条目绕过 Config.validate 直达
+                // Patcher——显式 --signatures（无清单门）植入 `../` 逃逸可把
+                // root 定点写引出 bundle，Backup.make 还会把该文件拷进用户
+                // 可见 backups（信息外泄原语）。精编数据全为 "Contents/…"。
+                if let binary = spec.binary,
+                   binary.hasPrefix("/") || binary.components(separatedBy: "/").contains("..") {
+                    throw LoadError.malformed(
+                        "recipe \(name): binary must be a bundle-relative path without "
+                        + "escapes, got \"\(binary)\" (\(path))")
+                }
                 // 空 asm 半边（124 轮体检 P2）：Data(hex:"")==空 Data 非nil，
                 // 空配面过门 → buildPlans 的 current.prefix(0)==空 恒真 → 条目
                 // 永远假报 alreadyPatched（静默 no-op 假成功）。Config 路径同款

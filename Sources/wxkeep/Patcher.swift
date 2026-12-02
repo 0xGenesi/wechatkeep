@@ -23,11 +23,24 @@ struct Patcher {
         case malformedAsm(index: Int, identifier: String, asm: String)
         case malformedExpected(index: Int, identifier: String, spec: String)
         case overlappingEntries(first: Int, second: Int, va: UInt64, identifier: String)
+        /// 145 轮 P3：文件在位点处截断（半截拷贝/下载）此前折进
+        /// not64BitMachO——「不是 64 位 Mach-O」与事实相悖且无处方，
+        /// 把排障引向构建支持问题。独立成案指回文件完整性。
+        case truncatedFile(offset: UInt64, need: Int)
+        /// 145 轮 P3：部分条目缺架构切片（静默丢弃 → 假「N written」半覆盖）。
+        case archSliceMissing(identifier: String, skipped: String, planned: Int)
 
         var description: String {
             switch self {
             case .not64BitMachO:
                 "not a 64-bit Mach-O file"
+            case .truncatedFile(let offset, let need):
+                String(format: "文件在偏移 0x%X 处被截断（读取 %d 字节越出文件尾）——"
+                    + "二进制不完整，通常是半截拷贝/下载：重新安装或重新拷贝 WeChat.app 后重试",
+                    offset, need)
+            case .archSliceMissing(let identifier, let skipped, let planned):
+                "目标 \(identifier)：条目 \(skipped) 所需的架构切片在本二进制中不存在"
+                    + "（仅规划了 \(planned) 条）——拒绝部分覆盖：核对构建的目录条目与本机架构是否匹配。"
             case .fat64Unsupported:
                 "FAT_MAGIC_64 (0xCAFEBABF) fat header is not supported — "
                 + "current WeChat binaries are FAT32 or thin; refusing to guess layout"
@@ -271,8 +284,16 @@ struct Patcher {
     ) throws -> [Plan] {
         let slices = try slices(of: handle)
         var plans = [Plan]()
+        var archSkipped: [(index: Int, arch: String)] = []
         for (index, entry) in entries.enumerated() {
-            guard let slice = slices.first(where: { $0.cputype == entry.arch.cpuType }) else { continue }
+            // 145 轮 P3：缺对应架构切片的条目此前静默 continue——部分覆盖
+            // 无任何诊断面，CLI 照打「N written」而实际半边缺位（arm64-only
+            // 机器 + 目录含 x86_64 条目形态）；doc 契约「one outcome per
+            // entry」也不成立。收集后循环外判别：部分缺位显式拒绝。
+            guard let slice = slices.first(where: { $0.cputype == entry.arch.cpuType }) else {
+                archSkipped.append((index, entry.arch.rawValue))
+                continue
+            }
             guard let addrHex = entry.addr, let va = UInt64(addrHex, radix: 16) else { continue } // recipe entries: M2
             let fileOffset = try resolveVA(va: va, handle: handle, sliceOffset: slice.offset, arch: entry.arch)
             // 装载期校验覆盖 catalog/signatures 两条主路，但 restore 的反转条目、
@@ -305,6 +326,13 @@ struct Patcher {
             plans.append(Plan(entry: entry, va: va, asm: asm, expected: expected, fileOffset: fileOffset))
         }
         guard !plans.isEmpty else { throw PatchError.noArchMatched }
+        // 部分条目缺架构切片：显式拒绝并列出（全缺已由 noArchMatched 收口）。
+        if !archSkipped.isEmpty {
+            throw PatchError.archSliceMissing(
+                identifier: identifier,
+                skipped: archSkipped.map { "#\($0.index)/\($0.arch)" }.joined(separator: ", "),
+                planned: plans.count)
+        }
         // 同 binary 内写入区间重叠检测（102 轮数据完整性门；108 轮从
         // 「fileOffset 全等」收紧为区间交叠）：Phase 1 的全量预读会让重叠
         // 位点的两条 entry 都以「原始字节」过门，Phase 2 顺序写则后者静默
@@ -421,7 +449,9 @@ struct Patcher {
     private static func readBytes(handle: FileHandle, offset: UInt64, count: Int) throws -> Data {
         try handle.seek(toOffset: offset)
         guard let data = try handle.read(upToCount: count), data.count == count else {
-            throw PatchError.not64BitMachO
+            // 145 轮 P3：能通过 magic/段表解析但位点读不足 = 文件截断
+            //（半截拷贝/下载），非「不是 64 位 Mach-O」——独立病句面。
+            throw PatchError.truncatedFile(offset: offset, need: count)
         }
         return data
     }

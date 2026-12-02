@@ -923,6 +923,14 @@ enum Verifier {
     static func verdictPredicate(
         results: [ProbeResult], spec: VerifySpec
     ) -> VerifyError? {
+        // 145 轮 P3：全探针被 worker skip（x64 <23B / arm64 <24B 文本长度门）
+        // = 零执行零断言，两条 verdict 恒 nil = 反事实假成功「✓ matches」。
+        // 探针文本是 signatures.json 的 OTA 面——未来任一 spec 超长即整场
+        // 空转假绿。fail-closed 报错指回 spec。
+        guard results.contains(where: \.executed) else {
+            return .mismatch(detail: "all probes were skipped by the worker (probe text length gates) — "
+                + "verification ran but asserted nothing; check this spec's probe lengths for the target architecture")
+        }
         for (result, expected) in alignedExpectations(results: results, spec: spec) {
             if let expected, result.executed, result.returned != expected {
                 return .mismatch(detail: "revokemsg predicate(\"\(result.text)\") = "
@@ -945,6 +953,11 @@ enum Verifier {
         let specTexts = Set(spec.probes.compactMap(\.first))
         if let extra = results.first(where: { $0.executed && !specTexts.contains($0.text) }) {
             return .mismatch(detail: "probe result \"\(extra.text)\" is not in the spec's probe set — worker/spec drift")
+        }
+        // 145 轮 P3：全探针 skip = 恒 nil = 反事实假成功（同 verdictPredicate 门）。
+        guard results.contains(where: \.executed) else {
+            return .mismatch(detail: "all probes were skipped by the worker (probe text length gates) — "
+                + "verification ran but asserted nothing; check this spec's probe lengths for the target architecture")
         }
         switch state {
         case .pristine:
