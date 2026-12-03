@@ -6,11 +6,11 @@ class Wxkeep < Formula
   # `wxkeep update-data` OTA 升级目录（与随包数据的供应链门同构）。
   # 148 轮 brew audit 修：url 先于 version 行（风格序）/ revision 钉
   # tag 指向的完整提交哈希（148 轮 v0.2.20 = 2189ec5）/ SPDX 补 -or-later
-  #（裸 AGPL-3.0 是 deprecated 形；LICENSE 为标准 AGPLv3 全文，§14 缺省
+  # （裸 AGPL-3.0 是 deprecated 形；LICENSE 为标准 AGPLv3 全文，§14 缺省
   # 语义即 or-later）。version 保留 = 三面版本锁（RuntimeHookTests）钉的
   # 字段，audit 的「与 URL 扫描值冗余」是既定权衡。
-  url "https://github.com/0xGenesi/wechatkeep.git", tag: "v0.2.20",
-      revision: "2189ec5db688130391f05615ad4d857776d0582f"
+  url "https://github.com/0xGenesi/wechatkeep.git",
+      tag: "v0.2.20", revision: "2189ec5db688130391f05615ad4d857776d0582f"
   version "0.2.20"
   license "AGPL-3.0-or-later"
 
