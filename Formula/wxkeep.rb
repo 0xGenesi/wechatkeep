@@ -1,15 +1,18 @@
 class Wxkeep < Formula
   desc "Dual-architecture anti-revoke toolchain for WeChat 3.x/4.x on macOS"
   homepage "https://github.com/0xGenesi/wechatkeep"
-  version "0.2.20"
-  license "AGPL-3.0"
-
   # v0.2.16 起源码-only（release 资产停发，MAINTAINING「发版策略」）：
   # 从 git tag 源码构建；数据四件套随仓库分发，安装后走
   # `wxkeep update-data` OTA 升级目录（与随包数据的供应链门同构）。
-  # 143 轮 D①：url tag 与 version 同步前进（141 升 version 漏了 url——
-  # tag 未切前的中间态由三面版本锁看住；发版切 v0.2.20 tag 后即自洽）。
-  url "https://github.com/0xGenesi/wechatkeep.git", tag: "v0.2.20"
+  # 148 轮 brew audit 修：url 先于 version 行（风格序）/ revision 钉
+  # tag 指向的完整提交哈希（148 轮 v0.2.20 = 2189ec5）/ SPDX 补 -or-later
+  #（裸 AGPL-3.0 是 deprecated 形；LICENSE 为标准 AGPLv3 全文，§14 缺省
+  # 语义即 or-later）。version 保留 = 三面版本锁（RuntimeHookTests）钉的
+  # 字段，audit 的「与 URL 扫描值冗余」是既定权衡。
+  url "https://github.com/0xGenesi/wechatkeep.git", tag: "v0.2.20",
+      revision: "2189ec5db688130391f05615ad4d857776d0582f"
+  version "0.2.20"
+  license "AGPL-3.0-or-later"
 
   # 与 homebrew-core 纯 SPM 构建惯例对齐（swiftformat 等）：
   # uses_from_macos "swift" 接受 Command Line Tools（CLT 即可构建——与
