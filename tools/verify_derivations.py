@@ -251,24 +251,54 @@ def main():
               '/'.join(format(v, 'x') for v in sorted(rev_x64_set)),
               format(loc['revoke_x64'], 'x') if 'revoke_x64' in loc else None,
               'revoke_x64' in loc and loc['revoke_x64'] in rev_x64_set)
+        # 148 轮：arm64 检查按代归一——gen3 硬编码让 4.2.1 线（gen5 命中）
+        # derived=None 恒 FAIL（145 轮 day-0 后 verify_derivations 对新线
+        # 不可用）。任一 revoke_arm64_genN（N≥1）命中即与 catalog arm64 位点
+        # 对比；命中代与 catalog source 交叉核对（防代错位误 PASS）。
+        arm_loc_name = next((k for k in loc
+                             if k.startswith('revoke_arm64_gen')
+                             and not k.endswith('gen0')), None)
+        arm_loc = loc.get(arm_loc_name) if arm_loc_name else None
+        cat_arm = cat_addr('revoke', 'arm64')
+        cat_arm_src = next((src for ar, a, src in sites.get('revoke', set())
+                            if ar == 'arm64'), '')
+        gen_matches = (arm_loc_name is None or arm_loc_name in cat_arm_src
+                       or cat_arm_src == '')
         check('revoke arm64 (recipe)',
-              format(cat_addr('revoke', 'arm64'), 'x') if cat_addr('revoke', 'arm64') else None,
-              format(loc['revoke_arm64_gen3'], 'x') if 'revoke_arm64_gen3' in loc else None)
+              format(cat_arm, 'x') if cat_arm else None,
+              format(arm_loc, 'x') if arm_loc else None,
+              arm_loc is not None and cat_arm is not None
+              and arm_loc == cat_arm and gen_matches)
 
     # 2. parse guard（守卫条目按 source 识别）
+    # 148 轮复核（P3）：gs=None 时旧代码 check(None,None) 恒真绿，下游
+    # keeptip 整块跳过、x64 hook 行静默缩表——「N/N PASS」在缩水后的清单上
+    # 假绿（T-09 同族残留）。目录带守卫/keeptip/hook 行而子工具零命中 =
+    # 输出漂移或家族换代，显式 FAIL。
     gs = guard_site(fat)
-    check('parse guard x86_64',
-          format(cat_addr('revoke', 'x86_64', 'parse-guard'), 'x') if cat_addr('revoke', 'x86_64', 'parse-guard') else None,
-          format(gs, 'x') if gs else None)
+    cat_guard = cat_addr('revoke', 'x86_64', 'parse-guard')
+    guard_dependents = (cat_guard is not None
+                        or bool(cat_addrs('revoke-keeptip', 'x86_64'))
+                        or any(h['arch'] == 'x86_64' for h in hooks))
+    if gs is None and guard_dependents:
+        check('parse guard x86_64',
+              format(cat_guard, 'x') if cat_guard else None,
+              None, False)
+        if cat_addrs('revoke-keeptip', 'x86_64'):
+            check('keeptip store x86_64', None, None, False)   # 守卫缺席→keeptip 不可推导，如实 FAIL
+    else:
+        check('parse guard x86_64',
+              format(cat_guard, 'x') if cat_guard else None,
+              format(gs, 'x') if gs else None)
 
-    # 3. keeptip store（parse 从 guard 独立推导）
-    if gs:
-        pe = guard_parse_entry(fat, format(gs, 'x'))
-        rev_x64 = cat_addrs('revoke', 'x86_64')
-        kt = next((a for a in cat_addrs('revoke-keeptip', 'x86_64') if a not in rev_x64), None)
-        kt_sites = keeptip_site(fat, pe) if pe else []
-        check('keeptip store x86_64', format(kt, 'x') if kt else None,
-              format(kt_sites[0], 'x') if len(kt_sites) == 1 else f'{len(kt_sites)} hits')
+        # 3. keeptip store（parse 从 guard 独立推导）
+        if gs:
+            pe = guard_parse_entry(fat, format(gs, 'x'))
+            rev_x64 = cat_addrs('revoke', 'x86_64')
+            kt = next((a for a in cat_addrs('revoke-keeptip', 'x86_64') if a not in rev_x64), None)
+            kt_sites = keeptip_site(fat, pe) if pe else []
+            check('keeptip store x86_64', format(kt, 'x') if kt else None,
+                  format(kt_sites[0], 'x') if len(kt_sites) == 1 else f'{len(kt_sites)} hits')
 
     # 4. update 方法表
     imps = update_imps(x64thin)

@@ -56,8 +56,15 @@ def merge(cfg, staging_dir, force=False):
     for path in sorted(glob.glob(os.path.join(staging_dir, "*.json"))):
         name = os.path.basename(path)
         # 146 轮 T-05：merge 前对每个输入报 mtime 年龄；超阈值拒绝并入
-        # （--force 豁免或轮转清理 var/staging）。
-        age_days = (now - os.path.getmtime(path)) / 86400
+        # （--force 豁免或轮转清理 var/staging）。148 轮复核（P3）：getmtime
+        # 移入隔离区——glob 与 stat 之间文件被删/断链时 OSError 此前裸杀整轮
+        # （恰是 T-04 隔离要防的失败类）。
+        try:
+            age_days = (now - os.path.getmtime(path)) / 86400
+        except OSError as e:
+            print(f"  ⚠ 跳过不可 stat 的 staging 文件 {name}: {e}")
+            skipped += 1
+            continue
         print(f"  staging {name}: mtime 年龄 {age_days:.1f} 天")
         if age_days > STALE_DAYS and not force:
             print(f"  ⚠ 陈旧 staging 隔离：{name} 超过 {STALE_DAYS} 天——跳过"
@@ -83,12 +90,18 @@ def merge(cfg, staging_dir, force=False):
                 cfg.append(v)
                 new_versions += 1
             for t in targets:
+                # 148 轮复核（P3）：匹配与写入用同一默认值——此前匹配按
+                # `(binary or "")` 归一、追加写 `binary 默认 wechat.dylib`，
+                # 无 binary 键的 staging target（derive 的 arm64-only keeptip
+                # dict / 单 target 包装）永不匹配有 binary 的既有 target →
+                # 同 identifier 双 target 追加（config.json 现存两种形态混有）。
+                t_binary = t.get("binary", "Contents/Resources/wechat.dylib")
                 ct = next((x for x in v["targets"]
                            if x["identifier"] == t["identifier"]
-                           and (x.get("binary") or "") == (t.get("binary") or "")), None)
+                           and (x.get("binary") or "Contents/Resources/wechat.dylib") == t_binary), None)
                 if ct is None:
                     nt = {"identifier": t["identifier"],
-                          "binary": t.get("binary", "Contents/Resources/wechat.dylib"),
+                          "binary": t_binary,
                           "entries": t["entries"]}
                     v["targets"].append(nt)
                     added += len(t["entries"])

@@ -69,4 +69,21 @@ enum SafeWrite {
             close(dirfd)
         }
     }
+
+    /// 「存在即拒绝」语义的新建写出（148 轮 P3）：O_CREAT|O_EXCL。overwrite
+    /// 的 rename 尾段会**静默替换** check-then-write 窗内出现的同名件——
+    /// recover 的唯一复原记录（不可再生）正是这一保护要护的对象，并发
+    /// recover/脚本/编辑器在窗内建同名文件即被无声销毁。EEXIST 如实上抛
+    ///（调用方翻成用户语言）。
+    static func createExclusive(_ data: Data, to url: URL, permissions: Int) throws {
+        let fd = open(url.path, O_CREAT | O_EXCL | O_WRONLY, mode_t(permissions))
+        guard fd >= 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno),
+                          userInfo: [NSLocalizedDescriptionKey:
+                            "create → \(url.path) 失败: \(String(cString: strerror(errno)))"])
+        }
+        defer { close(fd) }
+        let fh = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+        try fh.write(contentsOf: data)
+    }
 }

@@ -238,6 +238,35 @@ struct AutoLocateTests {
         #expect(versionEntry.targets[0].entries.count == 1)
     }
 
+    /// 148 轮复核回归锁：现役目录形态 [arm64(recipe), x64(recipe), x64(guard
+    /// 精编)]——刷新槽位只认 recipe 溯源条目。旧 archIdx 对全部条目按 arch
+    /// 尾者胜，x64 槽被排最后的 guard（精编）占据，revoke_x64 刷新静默蒸发
+    /// （CLI 已打印 ✓ site 而陈旧地址原样留存 → expectedMismatch 死循环）。
+    @Test func mergeLocatedRefreshesPastGuardEntry() {
+        var versionEntry = Config.VersionEntry(version: "270604", targets: [
+            Config.Target(identifier: "revoke", binary: "Contents/Resources/wechat.dylib", entries: [
+                MachOFixture.entry(.arm64, addr: "4139260", asm: "33000014",
+                                   expected: ["60060034"], source: "recipe:revoke_arm64_gen5"),
+                MachOFixture.entry(.x86_64, addr: "44d63b0", asm: "0FB607A801740D4883",
+                                   expected: ["31C0C3909090909090"], source: "recipe:revoke_x64"),
+                MachOFixture.entry(.x86_64, addr: "48908c4", asm: "30C0",
+                                   expected: ["84C074??"], source: "wxkeep:parse-guard test→xor 翻转"),
+            ])
+        ])
+        let located: [(binary: String?, identifier: String, entry: Config.PatchEntry)] = [
+            ("Contents/Resources/wechat.dylib", "revoke",
+             MachOFixture.entry(.x86_64, addr: "44e9990", asm: "0FB607A801740D4883",
+                                expected: ["31C0C3909090909090"], source: "recipe:revoke_x64")),
+        ]
+        let refreshed = Engine.mergeLocated(located, into: &versionEntry)
+        let entries = versionEntry.targets[0].entries
+        #expect(entries.count == 3, "guard 精编条目不被覆盖也不被挤掉")
+        #expect(entries[1].addr == "44e9990", "revoke_x64 刷新落到 recipe 槽位（而非 guard 槽）")
+        #expect(entries[2].addr == "48908c4", "guard 条目原样保留")
+        #expect(refreshed.count == 1 && refreshed.first?.oldAddr == "44d63b0"
+                && refreshed.first?.newAddr == "44e9990")
+    }
+
     /// 配方名 → identifier 归类：update*/multiInstance* 前缀进各自目标域，
     /// 未知前缀保守归 revoke（现役行为）。硬编码 "revoke" 的旧实现会把
     /// update 配方错标成变体域目标——silent 才应用、keeptip 漏打。

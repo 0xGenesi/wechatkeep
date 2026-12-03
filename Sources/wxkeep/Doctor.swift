@@ -137,6 +137,15 @@ struct Doctor {
             || report.runtimeLcMixed
     }
 
+    /// 信息性 verdict 判定（148 轮）：这些行描述「正常态的背景事实」，不代
+    /// 表待处理事项——protected 机全为信息性行时应给成功句（render 用）。
+    /// 前缀与 run() 的追加点一一对应；新增信息性 verdict 须同轮登记。
+    static func isInformationalVerdict(_ text: String) -> Bool {
+        text.hasPrefix("bundle is re-signed (ad-hoc)")
+            || text.hasPrefix("AMFI watch:")
+            || text.hasPrefix("WeChat is running")
+    }
+
     // MARK: - Pure AMFI assessment (unit-testable)
 
     /// 执行架构（universal 二进制原生运行 → 即实际使用的切片架构）。
@@ -801,6 +810,10 @@ struct Doctor {
                     "\(record.kind.rawValue)@\(record.app)", nil)
         }
         let started = record.startedAt
+        // 148 轮复核（P3）：机器可执行处方必须保留原事务的 variant——裸
+        // `wxkeep patch` 缺省 silent，keeptip 事务的「重跑即收口」处方照做
+        // 会静默剥掉 keeptip 换装 silent（用户选择无提示丢失）。
+        let variantArg = record.variant.map { " --variant \($0)" } ?? ""
         // 事务属于旧构建而微信已自更新（123 轮体检 P3-8）：重跑 patch 会对新
         // 构建报 unsupportedBuild——先 update-data。145 轮 P3 勘误：restore
         // 收口**同样需要**当前构建的 catalog 条目（Engine.restore 第一行
@@ -832,7 +845,7 @@ struct Doctor {
                      + "applied and re-signing was confirmed; it likely died before cleanup. "
                      + "Re-running patch (idempotent) clears the journal; "
                      + "`wxkeep verify` afterwards confirms behavior"],
-                    "patch@\(started)", "\(sudo)wxkeep patch")
+                    "patch@\(started)", "\(sudo)wxkeep patch\(variantArg)")
         case .patch where revokePatched && !byteDamage:
             // 110 轮修（洗白链）：字节完好但重签从未确认（v1 旧记录 nil 同判）——
             // 「重跑 patch 即收口」的旧处方会把陈旧签名洗白成 protected（全部
@@ -848,7 +861,7 @@ struct Doctor {
                      + "pristine: the run likely failed BEFORE writing (permissions / TCC / wrong "
                      + "build) or died before the first byte. Fix the cause and re-run patch, "
                      + "or `\(sudo)wxkeep restore` to clear"],
-                    "patch@\(started)", "\(sudo)wxkeep patch")
+                    "patch@\(started)", "\(sudo)wxkeep patch\(variantArg)")
         case .patch:
             result = (["⚠️ INTERRUPTED PATCH detected (started \(started)) — the process likely died "
                      + "mid-write; bytes may be half-applied with a stale signature. "
@@ -962,7 +975,12 @@ struct Doctor {
         // 143 轮（调研 #3）：成功态一句完整人话（brew "ready to brew" /
         // flutter "No issues found!" 惯例）——verdicts 只在异常时出现，
         // protected 的干巴巴一行让用户在 20 行状态里找结论。
-        if report.overall == Overall.protected && report.verdicts.isEmpty {
+        // 148 轮复核修正：verdicts.isEmpty 在真实 protected 机上恒假——
+        // patch 过的 bundle 必然 ad-hoc 重签（run() 无条件追加信息性
+        // verdict），成功句成了不可达代码。改判「只剩信息性 verdict」：
+        // ad-hoc/AMFI-watch/微信在跑不压制成功句，其余照旧压制。
+        if report.overall == Overall.protected
+            && report.verdicts.allSatisfy({ Doctor.isInformationalVerdict($0) }) {
             lines.append("✅ 全部就绪——防撤回防护生效中（无任何待处理事项）")
         }
         report.verdicts.forEach { lines.append(" • \($0)") }

@@ -116,8 +116,18 @@ final class PatchJournalTests {
         #expect(g.verdictLines.first?.contains("fully applied") == true)
         #expect(g.verdictLines.first?.contains("verify") == true,
                 "verify 作为人读确认步骤仍在 verdict 行内")
-        #expect(g.nextCommand == "wxkeep patch")
+        #expect(g.nextCommand == "wxkeep patch --variant silent",
+                "148 轮：处方保留原事务 variant（裸 patch 缺省 silent 会静默剥 keeptip）")
         #expect(g.journalSummary?.hasPrefix("patch@") == true)
+        // variant 缺席（旧记录/手编 journal）→ 裸 patch（缺省语义）
+        var noVariant: PatchJournal.Record = .init(
+            v: 1, kind: .patch, build: "270100", variant: nil,
+            app: "/Applications/WeChat.app", startedAt: "2026-10-23T00:00:00Z", pid: 1)
+        noVariant.resigned = true
+        let gnv = Doctor.interruptedTxGuidance(
+            journalExists: true, record: noVariant, gatingStates: patched, sudoRequired: false,
+            appPath: appPath)
+        #expect(gnv.nextCommand == "wxkeep patch")
     }
 
     @Test func guidancePatchFullyAppliedWithoutResignLeadsRestoreFirst() {
@@ -143,7 +153,7 @@ final class PatchJournalTests {
             journalExists: true, record: record(.patch), gatingStates: pristine, sudoRequired: false,
             appPath: appPath)
         #expect(g.verdictLines.first?.contains("pristine") == true)
-        #expect(g.nextCommand == "wxkeep patch")
+        #expect(g.nextCommand == "wxkeep patch --variant silent")
     }
 
     @Test func guidanceInterruptedPatchDemandsRestoreFirst() {

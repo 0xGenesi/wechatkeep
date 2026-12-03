@@ -397,7 +397,17 @@ extension Wxkeep.DbKeysCommand {
             // 143 轮 A-5：机密件「权限先于 rename」（142 P2 dbkeys 同课）——
             // 旧序 atomic 落盘 0644 再补 chmod 存在世界可读窗 + chmod 失败
             // 时 0644 全文聊天记录留存。
-            try SafeWrite.overwrite(payload, to: outURL, permissions: 0o600)
+            // 148 轮复核（P3）：换 createExclusive（O_CREAT|O_EXCL）——
+            // overwrite 的 rename 尾段会静默替换 fileExists 预检之后才出现
+            // 的同名件（并发 recover/脚本），唯一复原记录被无声销毁；预检
+            // 保留为友好报错，独占创建承担真正的保护语义。
+            do {
+                try SafeWrite.createExclusive(payload, to: outURL, permissions: 0o600)
+            } catch let err as NSError where err.domain == NSPOSIXErrorDomain && err.code == Int(EEXIST) {
+                throw ValidationError(
+                    "输出已存在：\(outURL.path)——为防覆盖唯一复原记录（FTS 文档可能已被微信清理、"
+                    + "不可再生），请换一个输出路径（默认文件名自带时间戳不会冲突）")
+            }
 
             progress("复原结果：成功=\(records.count)（含显示名 \(named)）无 FTS 文档（非文本原文为主）=\(assembled.absent) 文档不可解码=\(assembled.undecodable) 被同步覆盖=\(assembled.synced)")
             if !ftsKeyMissing.isEmpty {

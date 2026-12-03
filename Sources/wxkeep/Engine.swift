@@ -178,24 +178,43 @@ enum Engine {
                 $0.identifier == group.identifier
                 && ($0.binary ?? "Contents/MacOS/WeChat") == (group.binary ?? "Contents/MacOS/WeChat")
             }) {
-                var archIdx: [Config.Arch: Int] = [:]
+                // 148 轮复核修正：刷新槽位只在 **recipe 溯源条目**里找——旧
+                // archIdx 对全部条目按 arch 尾者胜，而现役目录的 revoke 目标
+                // 是 [arm64(recipe), x64(recipe), x64(guard 精编)]：x64 槽被
+                // guard（排最后的同架构条目）占据，重跑 locate --append 的
+                // revoke_x64 刷新落到 guard 槽 → guard 非 recipe 溯源不覆盖 →
+                // 刷新**静默蒸发**（CLI 已打印 ✓ site），陈旧地址原样留存。
+                // recipe 名精确键优先（多配方同架构各刷各的），同架构
+                // recipe 槽位次之（签名换代改名刷新，135 轮语义）。
+                var recipeSlot: [String: Int] = [:]
+                var archRecipeSlot: [Config.Arch: Int] = [:]
                 for (i, e) in versionEntry.targets[idx].entries.enumerated() {
-                    archIdx[e.arch] = i
+                    if let src = e.source, src.hasPrefix("recipe:") {
+                        recipeSlot[String(src.dropFirst("recipe:".count))] = i
+                        archRecipeSlot[e.arch] = i
+                    }
                 }
                 for entry in group.entries {
-                    if let i = archIdx[entry.arch] {
+                    let name = entry.source.flatMap {
+                        $0.hasPrefix("recipe:") ? String($0.dropFirst("recipe:".count)) : nil
+                    }
+                    let slot = name.flatMap { recipeSlot[$0] } ?? (name != nil ? archRecipeSlot[entry.arch] : nil)
+                    if let i = slot {
                         let existing = versionEntry.targets[idx].entries[i]
-                        if existing.source?.hasPrefix("recipe:") == true {
-                            if existing.addr != entry.addr {
-                                refreshed.append((entry.arch.rawValue,
-                                                  existing.addr ?? "-", entry.addr ?? "-"))
-                            }
-                            versionEntry.targets[idx].entries[i] = entry
+                        if existing.addr != entry.addr {
+                            refreshed.append((entry.arch.rawValue,
+                                              existing.addr ?? "-", entry.addr ?? "-"))
                         }
-                        // 精编条目（无 recipe 溯源）：保持不被覆盖（旧行为）
-                    } else {
+                        versionEntry.targets[idx].entries[i] = entry
+                        continue
+                    }
+                    // 无同架构 recipe 槽位：精编条目优先不被覆盖、recipe 条目
+                    // 不重复追加（旧行为，mergeLocatedDedupesByArch 钉死）
+                    if name != nil, archRecipeSlot[entry.arch] == nil {
                         versionEntry.targets[idx].entries.append(entry)
-                        archIdx[entry.arch] = versionEntry.targets[idx].entries.count - 1
+                        let i = versionEntry.targets[idx].entries.count - 1
+                        if let name { recipeSlot[name] = i }
+                        archRecipeSlot[entry.arch] = i
                     }
                 }
             } else {

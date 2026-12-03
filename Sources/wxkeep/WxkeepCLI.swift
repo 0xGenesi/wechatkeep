@@ -226,9 +226,16 @@ extension Wxkeep {
                         // 146 轮 E-04：合并后空账（如 undo 臂把旧账位点全部还原）
                         // 此前既不写也不清——pending 旧记录残留，doctor 对账把
                         // 已还原位点判成假 stale。空账 = 收口事实，显式 clear。
+                        // 148 轮复核（P3）：clear 补 app 守卫——mergedRecord 对
+                        // app/build 不匹配的旧账整体丢弃（:89），此时「合并后
+                        // 空账」也成立，但那是**别人家的账**：克隆体/异 app 的
+                        // pending 账本会被本 app 的失败事务顺手删掉
+                        //（writeAuditLedger 成功路径的 app 守卫语义在此对齐）。
+                        // record 不可读（nil）同样不清——在场即证据。
                         if !merged.sites.isEmpty {
                             try? PatchAudit.write(record: merged)
-                        } else if pendingAudit.exists {
+                        } else if pendingAudit.exists,
+                                  pendingAudit.record?.app == options.app.path {
                             PatchAudit.clear()
                         }
                     }
@@ -301,13 +308,18 @@ extension Wxkeep {
                             : (updateTargetsInCatalog ? "字节级更新目标已在位（先前事务写入）" : "本构建无字节级更新目标——偏好层是唯一防线")
                         print("  更新防护已开启（防升级覆盖补丁；4.1.13+ 两键 best-effort，\(byteClause)）")
                     } else {
-                        print("  ⚠️ 更新防护偏好未完全生效——可稍后 `wxkeep update-guard` 重试")
+                        // 148 轮（C-09）：补 ssh 语境死循环处方的成因——cfprefd
+                        // 归控制台用户，ssh 会话写偏好必被拒，「稍后重试」永远
+                        // 同败；诚实指明前提。
+                        print("  ⚠️ 更新防护偏好未完全生效——请在真实用户会话的终端（不经 ssh）跑 `wxkeep update-guard` 重试"
+                            + "（ssh 会话写 cfprefd 必被拒，重试永远同败）")
                     }
                     print("------ Privacy guard ------")
                     if PrivacyGuard.disable() {
                         print("  遥测/诊断上报已最小化")
                     } else {
-                        print("  ⚠️ 遥测最小化未完全生效——可稍后 `wxkeep privacy-guard` 重试")
+                        print("  ⚠️ 遥测最小化未完全生效——请在真实用户会话的终端（不经 ssh）跑 `wxkeep privacy-guard` 重试"
+                            + "（微信须已退出，⌘Q 后等 ~10s 让 helper 退场）")
                     }
                 }
             }
@@ -340,6 +352,13 @@ extension Wxkeep {
             PatchAudit.clear(userData: userData)   // 回到 pristine：位点账目随之收口（幂等无抛，125 轮）
         } else if let foreign = pendingAudit.record?.app {
             print("  ℹ︎ 审计台账属另一 app（\(foreign)）——保留不误抹；对它跑 doctor 可见位点对账")
+        } else if pendingAudit.exists {
+            // 148 轮复核（P3）：台账在场但不可解码——doctor 的「unreadable →
+            // restore 归一」处方此前是死循环（app 守卫对 nil record 永不 clear，
+            // 而 journal 侧 unreadable 由 complete() 无条件清除、可归一）。
+            // 不可解码 = 无法归属任何 app 的坏账，归一路径清掉并如实告知。
+            PatchAudit.clear(userData: userData)
+            print("  ℹ︎ 审计台账不可读（损坏）——已清除（对账归一）")
         }
     }
 
@@ -918,7 +937,11 @@ extension Wxkeep {
             ("fires", "tip 改写", .product),
             ("selfskip", "自发放行", .boundary),
             ("clone", "捕获派发", .instrument),
-            ("clmiss", "无 newmsgid 跳过", .instrument),
+            // 148 轮 M2-03 口径对齐：runtime.m marker 的 clmiss= 实参是
+            // g_clone_nomethods（工作函数无宿主方法表丢弃计数，runtime.m:284）
+            // ——status 两处（hook 证据/克隆实验行）同口径「插入未激活的丢弃
+            // 计数」，唯此处旧文案「无 newmsgid 跳过」是漂移的独立口径。
+            ("clmiss", "无宿主方法丢弃", .instrument),
             ("clrow", "写点挂点", .instrument),
             ("clpair", "配对完整", .instrument),
             ("clsvc", "服务身份门", .instrument),
@@ -1461,9 +1484,13 @@ extension Wxkeep {
                 }
                 // 141 轮 P3：窗值负/零=立即假判读（与真实 no-event 不可区分），
                 // 拒收；微信未运行=计数永不增长，前置告知（原先是沉默 5 分钟
-                // 后误导性的 no-event）。
+                // 后误导性的 no-event）。148 轮 P3：上界 1h——误敲
+                // --window 999999999 此前会沉默挂起天数级。
                 guard window > 0 else {
                     throw ValidationError("--window 须为正秒数（got \(window)）")
+                }
+                guard window <= 3600 else {
+                    throw ValidationError("--window 上限 3600 秒（got \(window)）——一次撤回 + 余量通常 300s 足够")
                 }
                 if !WeChatApp.isRunning(app: options.app) {
                     throw ValidationError(
@@ -2274,9 +2301,21 @@ extension Wxkeep {
                     hooksError = error
                 }
                 if let hooksError {
-                    if !RuntimeConfig.knownHooks.contains(where: { $0.build == build }) {
+                    // 148 轮复核修正（146 P1-5 的死代码面）：内置兜底表的真实
+                    // 主体是 **dylib 里的 kBuiltins**——只有 270099 x64 一行
+                    //（runtime.m:184，is_arm64=0）。CLI 的 knownHooks 是 80 行
+                    // 全家族表，拿它判「内置可救」会让一切非 270099-x64 安装
+                    //（所有 arm64 入口跳板路线 + 非 270099 x64 LC 路线）在
+                    // hooks 写失败时走进「仍可武装」假臂：dylib 按 UUID 匹配
+                    // 不到行 → SLOT 恒空 → 首次 parse 即崩，恰是本门要防的态。
+                    // 真实可救 = 本构建 270099 且本次没写任何入口跳板（x64
+                    // LC-inline 路线）。
+                    let builtinCanServe = (build == "270099")
+                        && entrySlotPlan == nil && cloneSlotPlan == nil
+                        && cmSlotPlan == nil && luSlotPlan == nil
+                    if !builtinCanServe {
                         print("  ⚠️ runtime.json hooks 写入失败：\(hooksError.localizedDescription)")
-                        print("     本构建（\(build)）不在内置兜底表——跳板在盘而 dylib 无行可匹配 = parse 必崩态，整装回滚。")
+                        print("     本构建（\(build)）不在 dylib 内置兜底表（仅 270099 x64）——跳板在盘而 dylib 无行可匹配 = parse 必崩态，整装回滚。")
                         Wxkeep.printPermissionHintIfTCC(hooksError)
                         let mainRestored = (try? SafeWrite.overwrite(Data(contentsOf: backup), to: main)) != nil
                         if !mainRestored {
@@ -2368,13 +2407,28 @@ extension Wxkeep {
                     }
                     if lcWasPresent {
                         // 内存态先验证：LC 真的没了才落盘（原子替换 + 权限保留）
+                        // 148 轮复核（P3，R-3 对齐）：两臂都是**零目标字节**失败
+                        //（数据只在内存 / 原子替换未发生）——journal 收口，免
+                        // doctor 报假「INTERRUPTED RUNTIME REMOVE」开重签处方
+                        //（对 Apple 原签 bundle 降级 ad-hoc）。与上方备份臂、
+                        // install 同名零字节臂同纪律。
                         guard !MachOInjector.isInjectedAnySlice(data: data, path: lcPath) else {
+                            if let prev = journalAtStart.record, journalAtStart.exists {
+                                PatchJournal.restore(record: prev)
+                            } else {
+                                PatchJournal.complete()
+                            }
                             throw ValidationError("LC_LOAD_DYLIB 移除未生效（遍历校验失败）——已中止，dylib 保留")
                         }
                         do {
                             try SafeWrite.overwrite(data, to: main)
                         } catch {
                             Wxkeep.printPermissionHintIfTCC(error)
+                            if let prev = journalAtStart.record, journalAtStart.exists {
+                                PatchJournal.restore(record: prev)
+                            } else {
+                                PatchJournal.complete()
+                            }
                             throw error
                         }
                     }
@@ -2605,12 +2659,17 @@ extension Wxkeep {
                 print(PrivacyGuard.render(PrivacyGuard.read()))
                 if ok {
                     print("✓ 遥测/诊断上报已最小化")
-                } else if geteuid() == 0 {
+                } else if geteuid() == 0 && UpdateGuard.consoleUserDelegation() == nil {
+                    // 148 轮复核（P3）：对齐 update-guard 兄弟分支的双条件——
+                    // 只看 euid==0 会把「sudo 但委托正常、写入被 cfprefd 丢弃
+                    //（微信残留 helper 进程）」误诊成 ssh 无会话态，处方两头
+                    // 全错（用户就在真实会话里）。
                     print("✗ 未生效：sudo 语境下无法定位控制台用户（ssh 无 GUI 会话/登录窗口态）——"
                         + "请在真实用户会话的终端重试（微信偏好域归它所有）")
                     throw ExitCode(1)   // 141 轮 P1：✗ 配非零退出码（脚本判据面）
                 } else {
-                    print("✗ 未完全生效，请重试（微信须已退出——运行中的偏好写入会被 cfprefd 丢弃）")
+                    print("✗ 未完全生效，请重试（微信须已退出——运行中的偏好写入会被 cfprefd 丢弃；"
+                        + "⌘Q 后等 ~10s 让 helper 进程退场再试）")
                     throw ExitCode(1)
                 }
             }
@@ -2682,7 +2741,12 @@ extension Wxkeep {
             if hostArch == .arm64 {
                 guard let armRecipe = signatures.recipes["revoke_arm64_gen3"],
                       let armSpec = armRecipe.verifySpec(for: build) else {
-                    throw ValidationError("no verify spec for revoke_arm64_gen3 (build \(build)) in signatures.json")
+                    // 148 轮（P3）：spec 对该构建缺席 = 行为验证不适用（与下方
+                    // 「位点形态不符」同语义）——优雅跳过，字节级 strict 证明
+                    // 承担。旧路 ValidationError = exit 64 与拼错参数同码，
+                    // 误导排障方向（147 CI 侧已按同口径处理无 spec 构建面）。
+                    printSpecSkip("行为验证 spec 对构建 \(build) 缺席（revoke_arm64_gen3 家族绑定）——字节级 strict verify 承担补丁证明")
+                    return
                 }
                 spec = armSpec
                 var target = config.entry(build: build)?.targets.first { $0.identifier == "revoke" }
@@ -2712,7 +2776,9 @@ extension Wxkeep {
             } else {
                 guard let x64Recipe = signatures.recipes["revoke_x64"],
                       let x64Spec = x64Recipe.verifySpec(for: build) else {
-                    throw ValidationError("no verify spec for revoke_x64 (build \(build)) in signatures.json")
+                    // 148 轮（P3）：与 arm64 臂同款优雅跳过（exit 64 → skip）
+                    printSpecSkip("行为验证 spec 对构建 \(build) 缺席（revoke_x64 家族绑定）——字节级 strict verify 承担补丁证明")
+                    return
                 }
                 spec = x64Spec
                 var target = config.entry(build: build)?.targets.first { $0.identifier == "revoke" }

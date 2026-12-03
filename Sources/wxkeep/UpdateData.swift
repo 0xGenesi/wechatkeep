@@ -173,6 +173,13 @@ enum UpdateData {
         if let o = oldCount {
             let n = newCount
             print("  catalog 构建：\(o) → \(n)\(n > o ? "（+\(n - o)）" : "")")
+            // 148 轮（D-10）：降级（新集比旧集少构建）此前静默——签名门只保
+            // 证「发布者签的」，不保证「不是旧包」：上游回滚/镜像陈旧时用户
+            // 无感知丢支持面。如实告警（不阻断——发布者降版也可能是有意的）。
+            if n < o {
+                print("  ⚠️ 新目录构建数少于当前（\(o) → \(n)）——疑似降级包/陈旧镜像；"
+                    + "如非有意，请检查数据源后重试")
+            }
         }
         print("  下一步：wxkeep versions / wxkeep doctor 查看新构建支持")
         return dest
@@ -261,10 +268,22 @@ enum UpdateData {
             }
         }
         // 撕裂窗判别与回滚（见头注）。
+        // 148 轮复核（P3）：回滚前先验当前集。「全部换位完成、正在清理 .bak
+        // 时被杀」（applySwaps 尾段 removeItem 循环）在盘上与撕裂态同形
+        //（0<withBak<payload），但全部 final 是**已验证新集**——回滚会把新集
+        // 打回「新 config + 旧 manifest」撕裂（自愈自己制造撕裂）。换代混装
+        // 必然 .invalid（清单只可能覆盖单一世代），已验证 = 换位完成的事实
+        // ——跳过回滚、只清陈旧 .bak；真撕裂走原回滚。
         let withBak = payload.filter {
             fm.fileExists(atPath: dest.appendingPathComponent(".bak-" + $0).path)
         }
         if withBak.count > 0, withBak.count < payload.count {
+            if case .verified = Manifest.verify(directory: dest) {
+                for rel in withBak {
+                    try? fm.removeItem(at: dest.appendingPathComponent(".bak-" + rel))
+                }
+                return
+            }
             for rel in withBak {
                 let final = dest.appendingPathComponent(rel)
                 let backup = dest.appendingPathComponent(".bak-" + rel)
@@ -317,7 +336,8 @@ enum UpdateData {
                         try FileManager.default.removeItem(at: item.final)
                     }
                 } catch {
-                    print("⚠️ 回滚失败：\(hadOld ? "\(item.backup.lastPathComponent) → \(item.final.lastPathComponent)" : item.final.lastPathComponent)"
+                    // 148 轮复核（P3）：警告走 stderr（机读 stdout 契约面）。
+                    Config.noteToStderr("⚠️ 回滚失败：\(hadOld ? "\(item.backup.lastPathComponent) → \(item.final.lastPathComponent)" : item.final.lastPathComponent)"
                           + "——目录可能处于半套态，请手工检查 .bak-*/.staging-* 残留后重跑 update-data")
                 }
             }

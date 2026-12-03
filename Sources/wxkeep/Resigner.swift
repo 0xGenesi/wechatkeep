@@ -356,6 +356,10 @@ enum Resigner {
                 .appendingPathComponent("wxkeep-ent-\(UUID().uuidString).plist")
             let data = try PropertyListSerialization.data(
                 fromPropertyList: entitlements, format: .xml, options: 0)
+            // 148 轮（P3 卫生）：/tmp 临时件 0600 先于内容落地（142 P2「权限
+            // 先于 rename」同课；entitlements 非机密但遵循最小暴露惯例）。
+            FileManager.default.createFile(atPath: url.path, contents: nil,
+                                           attributes: [.posixPermissions: 0o600])
             try data.write(to: url)
             args += ["--entitlements", url.path]
             tempPlist = url

@@ -33,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -134,11 +135,25 @@ def ensure_thins(build, dotted, download, prune_dmg):
         # 145 轮 P3：直写最终路径在中断时留下半截 dmg——下次 exists() 误信
         # 半截件（挂载失败才暴露，且 sha 无对账）。走 .part + 完成后 rename。
         part = dmg + ".part"
+        # 分时限速（2026-11-05 用户指示，同 backfill_expected）：白天
+        # （08:00–23:00 本地）≤3MB/s——整兆带宽挤占正常网络；夜间解除。
+        # 本工具此前未接入（148 轮补齐：策略明文要求新下载工具照 backfill 模式）。
+        hour = time.localtime().tm_hour
+        throttle = 8 <= hour < 23
+        pace = 0.0216   # 64KB / 3MB/s
         with urllib.request.urlopen(
                 urllib.request.Request(url, headers={"User-Agent": "wxkeep"}),
                 timeout=1800) as r, open(part, "wb") as f:
-            shutil.copyfileobj(r, f)
+            while True:
+                chunk = r.read(65536)
+                if not chunk:
+                    break
+                f.write(chunk)
+                if throttle:
+                    time.sleep(pace)
         os.replace(part, dmg)
+        if throttle:
+            print("  白天时段限速 3MB/s（夜间自动解除）")
         # 146 轮 T-12：官方 CDN 无 digest 可比——至少验魔数（xz 流头或 UDIF
         # koly 尾块），半截件/错误页当场拒绝；哈希面明示未校验。
         if not machutil.dmg_magic_ok(dmg):

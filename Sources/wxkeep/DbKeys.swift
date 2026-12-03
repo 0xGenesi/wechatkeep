@@ -277,7 +277,18 @@ enum DbKeysFiles {
     static func loadStore(at target: URL) -> DbKeysStore {
         guard let data = try? Data(contentsOf: target),
               let store = try? JSONDecoder().decode(DbKeysStore.self, from: data)
-        else { return DbKeysStore() }
+        else {
+            // 148 轮复核（P2 收尾）：文件在场但读不出/解不出 ≠ 「尚无密钥
+            // 记录」——EACCES（sudo 属主残留）或损坏时静默空库，处方「运行
+            // capture」指向 7 分钟重捕而真库满载。stderr 点名病因（stdout
+            // 保持机读干净——audit --json 管道面）。
+            if FileManager.default.fileExists(atPath: target.path) {
+                FileHandle.standardError.write(Data(
+                    "note: 密钥库 \(target.path) 在场但不可读（权限/损坏？sudo 属主残留请 chown 归还）——按空库继续\n"
+                    .utf8))
+            }
+            return DbKeysStore()
+        }
         return store
     }
 
@@ -288,14 +299,19 @@ enum DbKeysFiles {
 
     static func saveStore(_ store: DbKeysStore, url: URL?) throws {
         let target = url ?? resolveStore(explicit: nil).url
-        try FileManager.default.createDirectory(
-            at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // 148 轮复核（P2）：sudo capture/check 曾以 root:wheel 0600 落库在
+        // 真实用户家目录——此后一切非 sudo dbkeys 命令 loadStore EACCES 被
+        // 静默吞成空库，处方「运行 capture」指向 7 分钟重捕而真库满载。
+        // 对齐 RuntimeConfig 142 P1 规矩：目录走 ensureUserDataDir（创建即
+        // chown 归还），文件写完同样归还真实用户。
+        try Config.ensureUserDataDir(target.deletingLastPathComponent())
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try enc.encode(store)
         // 142 P2：0600 在 rename 前落定（audit #3——旧序在「rename 与
         // chmod 之间死亡」窗内把全部聊天库密钥留 0644）
         try SafeWrite.overwrite(data, to: target, permissions: 0o600)
+        RealUser.chownToRealUser(target)
     }
 }
 
@@ -339,7 +355,11 @@ enum WeChatDBFinder {
         // 枚举面 + I/O 故障（并发删除/权限翻转）时可积累 fd。
         defer { try? fh.close() }
         guard let data = try? fh.read(upToCount: SQLCipherGeometry.pageSize) else { return nil }
-        guard data.count >= 64 else { return nil }
+        // 148 轮复核（P3）：合法 SQLCipher 库首页从不小于一页（页 1 + reserve）。
+        // 旧门 data.count >= 64 放进半截拷贝（I-10 记载的常见态）——verifyPage1
+        // 的整页门随后恒败，库被误分类 RED 并开「重跑 capture」处方，而这是
+        // 文件损坏。整页门让截断归入已计数的 unreadable 桶（正确病因）。
+        guard data.count >= SQLCipherGeometry.pageSize else { return nil }
         return [UInt8](data)
     }
 
@@ -529,9 +549,25 @@ extension Wxkeep {
                 if let _ = try? pkill.run() { pkill.waitUntilExit() }
                 Thread.sleep(forTimeInterval: 2)
                 // 142 P3：TERM 后等进程真退场（固定 2s 在慢机上竞态——
-                // 将死旧进程与 lldb 新进程并存会让 capture 命中串线）
-                for _ in 0..<40 where Shell.run("/usr/bin/pgrep", ["-x", "WeChat"]).status == 0 {
+                // 将死旧进程与 lldb 新进程并存会让 capture 命中串线）。
+                // 148 轮复核（P3）：TERM 被无视（模态对话框/克隆体）时旧代码
+                // 静默继续，lldb 再起第二实例 = 注定串线的退化捕获，真因
+                // （旧进程存活）从不示人。KILL 兜底 + 仍存活即如实失败点名
+                // PID——fast-fail 优于 7 分钟后超时的无线索报错。
+                var survived: String?
+                for _ in 0..<40 {
+                    if Shell.run("/usr/bin/pgrep", ["-x", "WeChat"]).status != 0 { survived = nil; break }
+                    survived = Shell.run("/usr/bin/pgrep", ["-x", "WeChat"]).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
                     Thread.sleep(forTimeInterval: 0.25)
+                }
+                if let pids = survived, !pids.isEmpty {
+                    _ = Shell.run("/usr/bin/pkill", ["-KILL", "-x", "WeChat"])
+                    Thread.sleep(forTimeInterval: 1)
+                    if Shell.run("/usr/bin/pgrep", ["-x", "WeChat"]).status == 0 {
+                        throw ValidationError(
+                            "微信无视 SIGTERM 仍存活（PID \(pids)——模态对话框？克隆体？）："
+                            + "已发 SIGKILL 仍无法退场，避免串线捕获中止。请手工处理后重跑")
+                    }
                 }
                 let logPath = NSTemporaryDirectory() + "wxkeep-capture-lldb.log"
                 FileManager.default.createFile(atPath: logPath, contents: nil)
@@ -588,9 +624,18 @@ extension Wxkeep {
                         // 交替 promote，限位验页不过 → keyFor 重派生 → 覆盖），
                         // capture 自身 green/red 统计在多账号下失真。check 路径
                         // （上方）传 account 是正确写法，本路径对齐。
+                        // 148 轮复核（P2）：promote 的 false 双义——「现键有效
+                        // 不重复写」（重跑 capture/同登录会话二跑/盐未轮换的
+                        // 自动重启登录）vs「派生失败」。此前一律记 red，全部
+                        // 库本就有效的重跑 = green=0 red=N exit 1 的假失败。
+                        // 对齐 check 路径的 keyFor 回落消歧。
                         if store.promote(basename: url.lastPathComponent, account: account,
                                          salt: SQLCipherGeometry.saltOfPage1(page: page),
                                          page: page) {
+                            green += 1
+                        } else if store.keyFor(basename: url.lastPathComponent, account: account,
+                                               salt: SQLCipherGeometry.saltOfPage1(page: page),
+                                               page: page) != nil {
                             green += 1
                         } else {
                             red += 1
@@ -857,6 +902,10 @@ extension Wxkeep {
                 // 「无法解析」——补 T 分隔的本地形态。
                 let f = DateFormatter()
                 f.timeZone = .current
+                // 148 轮（P3）：锚 en_US_POSIX——用户日历为非格里高利
+                //（佛历/和历）时未锚定 formatter 对固定数字形态解析/输出漂移
+                //（Backup.swift:59 同课已锚，此处漏）。
+                f.locale = Locale(identifier: "en_US_POSIX")
                 for fmt in ["yyyy-MM-dd HH:mm", "yyyy-MM-dd'T'HH:mm"] {
                     f.dateFormat = fmt
                     if let d = f.date(from: text) { return Int(d.timeIntervalSince1970) }
@@ -869,6 +918,7 @@ extension Wxkeep {
                 let f = DateFormatter()
                 f.dateFormat = "MM-dd HH:mm:ss"
                 f.timeZone = .current
+                f.locale = Locale(identifier: "en_US_POSIX")   // 148 轮：同上锚定
                 return f.string(from: Date(timeIntervalSince1970: TimeInterval(ts)))
             }
 

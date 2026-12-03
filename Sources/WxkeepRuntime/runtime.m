@@ -1006,6 +1006,15 @@ static void maybe_reload_config(void) {
         g_cfg_stamp = st;                             // 先立戳：坏文件不再每 tick 重读
         if ([cfg isKindOfClass:[NSDictionary class]]) {
             apply_policy_dict(cfg);
+            // 148 轮复核（P3）：146 M2-04 的删除回落清了 g_ext_hook_count
+            //（:999），但重建路径只热应用策略键——外部 hooks 表对进程余生
+            // 恒空（match_target 落内置 270099-x64 表），晚加载臂窗口内的
+            // 微信进程对当前构建静默永不武装。武装完成前（g_arm_done==0）
+            // 重扫表是安全的（表只被 match_target 在武装路径读；已武装后
+            // 保持「换表需重启」既有语义，不进此分支）。
+            if (!__atomic_load_n(&g_arm_done, __ATOMIC_ACQUIRE)) {
+                load_hooks_from(cfg);
+            }
         } else {
             // 在场但解析失败（手编坏 plist）：保持上一态 + bootlog 留痕
             //（不回落——与删除态区分，避免手编中途反复横跳）。
@@ -3458,7 +3467,12 @@ static int try_slot_fill(uintptr_t target, void *trampoline) {
                      __ATOMIC_RELEASE);
     os_compiler_barrier();
     if (*(volatile uint64_t *)slot != (uint64_t)(uintptr_t)trampoline) {
-        bootlog_line("slotfill: readback mismatch");
+        // 148 轮复核（P3）：EIO 前把 SLOT 回零（同页同权限，写合法）——
+        // 这是唯一发生在 release 发布之后的失败臂；调用方一律 munmap 蹦
+        // 床，SLOT 若仍指着它 = 盘上入口补丁 br x16 跳进已munmap 页
+        //（M1-c 回滚纪律在此收口最后一处未还原工件）。
+        __atomic_store_n((volatile uint64_t *)slot, 0, __ATOMIC_RELEASE);
+        bootlog_line("slotfill: readback mismatch（SLOT 已回零）");
         return EIO;
     }
     { char b[128]; snprintf(b, sizeof(b), "slotfill: OK slot=0x%llx tramp=0x%llx",
@@ -4623,7 +4637,8 @@ __attribute__((constructor)) static void wxkeep_runtime_init(void) {
         id hooksDiag = cfgDiag[@"hooks"];
         NSString *rowsDiag =
             [hooksDiag isKindOfClass:[NSArray class]]
-                ? @([(NSArray *)hooksDiag count]) : @"<bad-type>";
+                ? [NSString stringWithFormat:@"%lu",
+                   (unsigned long)[hooksDiag count]] : @"<bad-type>";
         bootlog_line_ns([NSString stringWithFormat:@"cfgdiag path=%@ tip=%@ rows=%@",
             cfgPath ?: @"<nil>",
             [tipDiag isKindOfClass:[NSString class]] && tipDiag.length > 0 ? @"set" : @"<empty>",

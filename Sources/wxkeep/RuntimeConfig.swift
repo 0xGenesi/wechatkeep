@@ -900,9 +900,11 @@ enum RuntimeConfig {
         if written.isEmpty, let lastError { throw lastError }
         if !written.isEmpty, let lastError {
             let failed = targets.filter { !written.contains($0) }
-            print("⚠️ 配置部分写入失败: \(failed.map(\.path).joined(separator: ", "))"
+            // 148 轮复核（P3）：失败警告走 stderr（124 轮规——stdout 是机读
+            // 契约面，config --json 管道不得混入警告行）。
+            Config.noteToStderr("⚠️ 配置部分写入失败: \(failed.map(\.path).joined(separator: ", "))"
                   + "——\(lastError.localizedDescription)")
-            print("   双份配置已分歧：进程读到未更新的一份时新值不生效；重跑本命令或检查该路径权限。")
+            Config.noteToStderr("   双份配置已分歧：进程读到未更新的一份时新值不生效；重跑本命令或检查该路径权限。")
         }
         }   // withConfigWriteLock
         return written

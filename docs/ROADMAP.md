@@ -1,6 +1,78 @@
 ## 当前优先级队列（2026-10-28 增补；77 续⑰-㉕ 逆向系列后）
 
-> **147 轮（2026-12-03·146 轮修复窗口——P0/P1 全清 + P2 大面积 + P3 批修 + 版本 0.2.20）**：
+> **148 轮（2026-12-03·270605 day-0 全量适配 + 四路并行深审一次性收口 + tag 收口）**：
+> 用户令「读全源码 + 完成全部可完成未完成项 + 补新库补丁 + 提前一次找全问题 +
+> 最后审计修复」。**①day-0 全链（watcher→全量）**：watch 抓到 270605（4.2.1.13，
+> 官方 CDN 直链），auto-PR#8 只派 revoke 面（2 条）——按 145 配方本地跑全量
+> 派生链（`derive_build_from_cdn.py --new-build`，白天限速 3MB/s 补齐进工具：
+> 策略明文要求新下载工具照 backfill 模式，本工具此前漏接=148 前的违例）；
+> **全 23 条与 270604 逐字节同构**（revoke×3 + keeptip×4 + update×16，gen5
+> 五元组/短跳守卫/x64 叶子序言全同址同值），watcher 双址独立互证一致；
+> merge_staging 并入（132 构建/2203 条目）、gen_matrix 重生、L18 收口
+>（指纹 145 行计数 2→3 + 总量 132/2203）、verify_derivations 5/5 PASS、
+> 清单重签验过（min_cli=0.2.20 保持）。**verify_derivations gen3 硬编码
+> 勘误**：arm64 检查按代归一（任一 genN≥1 命中即对 catalog 位点+catalog
+> source 交叉核代）——145 起 4.2.1 线在该工具上恒 FAIL 的工具缺口关死。
+> PR#8 关闭（被取代）+分支删除。**②四路并行深审**（CLI·doctor·guard /
+> dbkeys·recover·verify / engine·config·manifest / runtime·GUI·tools·CI，
+> 四 agent 全量读+逐条人工复核后修——`mergeLocated`「5 arm64 配方全命中」
+> 触发面被证伪（每构建恰一代命中，270605 预览 gen1-4 全零实证），但复核中
+> 挖出**真缺陷**：archIdx 对全部条目按 arch 尾者胜，revoke 目标
+> [arm64(recipe), x64(recipe), x64(guard 精编)] 形态下 x64 刷新槽被 guard
+> 占据 → recipe 条目静默蒸发——改 recipe 名精确键优先+同架构 recipe 槽位
+> 次之，精编优先语义（测试钉死）保持）。**P2×4**：runtime install hooks
+> 写失败回滚门查错表（查 CLI 80 行表而真兜底=dylib kBuiltins 仅 270099
+> x64——一切 arm64 入口补丁路线+非 270099 x64 在 hooks 写失败时走「仍可
+> 武装」假臂=SLOT 恒空 parse 必崩，改 `build=="270099" && 无跳板计划` 才
+> 免回滚）/ dbkeys capture 把 promote false 双义（现键有效 vs 派生失败）
+> 一律记 red=全库已有效的重跑得 green=0 exit 1 假失败（对齐 check 的 keyFor
+> 回落消歧）/ saveStore 缺 chown 归还（sudo capture 落 root:wheel 0600 在
+> 真实用户家目录 → 此后非 sudo 全盲 EACCES 被吞成空库 + 「重跑 capture」
+> 假处方；ensureUserDataDir+文件 chown+loadStore 不可读 stderr 点名三连）/
+> ci.yml manifest-sign 的 rebase 重推把 **rebase 前**哈希的清单送上 master
+> （竞方动 config.json 即哈希脱节全量拒载，无 schedule 自愈）——rebase
+> 后就地重签再推。**P3×20**（逐条）：Doctor 成功句不可达（protected 必有
+> ad-hoc 信息性 verdict → isEmpty 恒假；isInformationalVerdict 三前缀白名
+> 单）/ journal 处方丢 variant（裸 patch 缺省 silent 静默剥 keeptip，处方带
+> --variant）/ patch 失败路径空账 clear 缺 app 守卫（跨 app 借杀）/ runtime
+> remove 两零字节臂不收口 journal（R-3 对齐）/ unreadable audit 处方死循环
+>（closeAuditLedgerIfOwn 补 exists&&record==nil 清除+告知）/ UpdateData
+> sweepCrashResidue 对「换位完成·清 bak 被杀」态自愈制造撕裂（先 Manifest.verify
+> 再决定回滚）/ 配置部分写失败警告与回滚失败警告走 stderr / privacy-guard
+> .off 失败分支补 consoleUserDelegation 双条件（对齐兄弟）/ verify spec 缺席
+> exit 64 → 优雅跳过 / calibrate --window 上界 1h / clmiss 标签口径对齐
+>（M2-03：writer 传 g_clone_nomethods，唯 ：921 标签漂移）/ runtime.m M2-04
+> 删除→重建 hooks 表对进程余生恒空（g_arm_done==0 时重建路径补
+> load_hooks_from）/ try_slot_fill readback-mismatch EIO 臂 SLOT 未回零
+>（munmap 蹦床悬垂指针收口）/ capture TERM 无视态静默续跑（KILL 兜底+点名
+> PID fast-fail）/ page1 64B 门收整页门（半截拷贝从误 RED 归 unreadable）/
+> ParseOracle fixup 游走减法先于 guard（UInt64 下溢 trap→干净拒绝）/ Recover
+> 输出 check-then-rename TOCTOU（SafeWrite.createExclusive O_EXCL 新建语义）/
+> Verifier 探针行静默丢弃可致假 PASS（行数合同门：解析行数==非空 spec
+> 探针数才进判定）/ entitlements /tmp 件 0600 / DbKeys 双 DateFormatter 锚
+> en_US_POSIX / D-6 canonical 斜杠转义收口（Swift JSONSerialization `\/` vs
+> Python 不转义——字符串境内归一，未来含 "/" 清单键不再恒拒载）+ 回归与
+> 工具面：sign_manifest_openssl 不带 min_cli（merge_staging 提示语正是这条
+> 命令=剥键陷阱复刻 147 续④；SSOT 缺省提取+幂等门含 min_cli）/ D-10 降级
+> 静默（update-data 少构建告警）/ verify_staging 双切片全缺 vacuous green
+>（0 组运行=FAIL+skipped 行明示）/ verify_derivations gs=None 下游静默缩表
+>（守卫依赖面显式 FAIL）/ merge_staging getmtime 出隔离区 + binary 匹配与
+> 写入默认值不一致（无 binary 键 staging 双 target 追加面）/ GUI 三修（刷新
+> 合并化：在飞/3s 内不重排队；doctor 完成落菜单展开期推迟到 menuDidClose
+> 重绘；firstLoad 独立 ⏳ 图标）/ watch-wechat 强推前查人工提交（bot-only
+> 才刷，复核修正不再被覆盖）+ 流水线自身失败开告警 issue。**③回归面**：
+> 396 测/56 套件全绿（+1：mergeLocated 过 guard 条目刷新回归锁；PatchJournal
+> 处方断言随 variant 化更新+variant nil 裸 patch 锁）；runtime.m 双架构
+> clang 零警零错（顺修 ：4638 NSNumber/NSString 装箱告警）；L18 PASS
+>（132/25/2203）；270605 引擎回归 5/5；清单带 min_cli 重签验过；GUI release
+> 编译过。**④登记不动**：engine agent 的「5 配方全命中」场景（不可达）/
+> Config merge dedup recipe-mode 键折叠（现役 0 recipe 条目，休眠）/
+> undo 臂 restoreUnavailable 未来缺 expected 形态（休眠）。
+> **遗留下窗（需用户在场）**：dbkeys capture 实弹（get-task-allow 已随包注入
+> ——需 `sudo wxkeep patch` 重签+重登微信）；真机 4.2.1/270605 撤回验证；
+> runtime remove&&install+SMOKE；brew 实机 fetch 0.2.20+audit（tag 随本轮
+> 修复提交切）；GUI 实机点检；clone 建删。
+>
 > 起手 `git stash pop` 收口 146 WIP（B1/C1/C2/C3/E1 五项全部编译成立+回归绿；C3 的
 > CliErgonomicsTests 泛型表达式拆解修编译）。**P0（三触发面同关）**：exe 路径解析
 > 收敛单一 helper `ExecutablePath`（`_NSGetExecutablePath` → argv[0] 绝对/相对/PATH

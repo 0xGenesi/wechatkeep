@@ -243,6 +243,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private(set) var cliVersionCheck: CliVersionCheck = .unchecked
 
     let doctorQueue = DispatchQueue(label: "wxkeep.gui.doctor", qos: .userInitiated)
+    /// 148 轮复核：刷新合并化状态（主线程独占写——apply/refresh 均主线程）。
+    var doctorInFlight = false
+    var lastRefreshAt = Date.distantPast
+    /// 148 轮复核（P3）：doctor 完成落在菜单展开期间时，不在 AppKit 展开
+    /// 态里 removeAllItems（未定义行为，闪退/错乱风险）——记脏标记，菜单
+    /// 关闭（menuDidClose）再重绘。
+    var menuNeedsRebuildWhenClosed = false
+    /// NSMenu 无公开 isVisible——用 delegate 开合回调自跟踪（主线程回调）。
+    var menuIsVisible = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -269,12 +278,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// codesign/spctl/崩溃扫描，秒级）；先渲染 lastReport 旧值再异步刷新。
     /// 146 轮 G-02：子进程收口改 SafeRun——串行队列内最长阻塞 doctorTimeout
     /// 必然返回（超时强杀），不再可能被裸 waitUntilExit 永久卡死。
+    /// 148 轮复核（P3）：合并化——在飞时不再排队（每次菜单展开都排一轮
+    /// doctor，快速连点 = N 轮串行 codesign/spctl，菜单长时陈旧且无法取消）；
+    /// 3s 内重复展开直接复用旧报告。
     @objc func refresh(_ sender: Any?) {
         rebuildMenu(lastReport)   // nil 时按 phase 渲染「检查中…」或失败态
+        if doctorInFlight { return }
+        if Date().timeIntervalSince(lastRefreshAt) < 3 { return }
+        doctorInFlight = true
+        lastRefreshAt = Date()
         doctorQueue.async { [weak self] in
             guard let self else { return }
             let outcome = self.runDoctor()
-            DispatchQueue.main.async { self.apply(outcome) }
+            DispatchQueue.main.async {
+                self.doctorInFlight = false
+                self.apply(outcome)
+            }
         }
     }
 
@@ -295,14 +314,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !lastStderrTail.isEmpty {
             NSLog("wxkeep-gui doctor stderr: \(lastStderrTail)")
         }
+        // 148 轮复核（P3）：菜单展开中不重绘（AppKit 未定义行为）——状态
+        // 已更新，重绘推迟到 menuDidClose。
+        let menuOpen = menuIsVisible
         if let r = DoctorReport(json: o.stdout) {
             lastReport = r
             phase = .ready
-            rebuildMenu(r)
+            if menuOpen { menuNeedsRebuildWhenClosed = true } else { rebuildMenu(r) }
         } else {
             lastReport = nil
             phase = .failed
-            rebuildMenu(nil)
+            if menuOpen { menuNeedsRebuildWhenClosed = true } else { rebuildMenu(nil) }
         }
     }
 
@@ -316,7 +338,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // 146 轮 P2（失败图标不复位）：失败态此前不设图标——上一轮的
             // 旧图标（可能是 🛡）原样挂着误导；现在失败给 ❌，下一轮成功
             // 走 ready 分支自然复位。
-            statusItem.button?.title = "❌"
+            // 148 轮复核（P3）：首轮「检查中…」给独立图标 ⏳——旧代码在
+            // firstLoad 分支前就置 ❌，首次体检期间图标读作「失败」而菜单
+            // 说「检查中」，与 146「失败要有独立图标」的本意自相矛盾。
+            statusItem.button?.title = (phase == .firstLoad) ? "⏳" : "❌"
 
             if phase == .firstLoad {
                 // 146 轮 P2（首轮空菜单）：启动到首轮 doctor 返回之间不再空白。
@@ -492,7 +517,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // 菜单展开前先渲染上次报告并异步刷新（145 轮 P2：不再阻塞 UI 线程）
-    func menuWillOpen(_ menu: NSMenu) { refresh(nil) }
+    func menuWillOpen(_ menu: NSMenu) {
+        menuIsVisible = true
+        refresh(nil)
+    }
+
+    // 148 轮复核（P3）：doctor 完成落在展开期间的重绘推迟至此（展开态
+    // removeAllItems 是 AppKit 未定义行为）。
+    func menuDidClose(_ menu: NSMenu) {
+        menuIsVisible = false
+        if menuNeedsRebuildWhenClosed {
+            menuNeedsRebuildWhenClosed = false
+            rebuildMenu(lastReport)
+        }
+    }
 }
 
 let app = NSApplication.shared

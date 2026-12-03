@@ -771,8 +771,17 @@ enum ParseOracle {
                     if ps == 0xFFFF { continue }
                     var entryVA = segmentOffset + UInt64(pi * pageSize) + UInt64(ps)
                     while true {
-                        let off = Int(entryVA - map.base)
-                        guard entryVA >= map.base, off >= 0, off + 8 <= map.mappedSize else { break }
+                        // 148 轮复核（P3）：guard 先于减法——corrupt fixup 的
+                        // entryVA < base 时 `entryVA - map.base` 是 UInt64 下溢
+                        // 环绕，Int(...) 强转即 trap（worker SIGTRAP 被父进程
+                        // 误报 workerCrashed，而本文件 111 轮的合同是「损坏
+                        // 输入干净拒绝」）。ExecMap.ptr（Verifier.swift）同款
+                        // 门早已是先 guard 后算序。
+                        guard entryVA >= map.base,
+                              let delta = Int(exactly: entryVA - map.base),
+                              delta + 8 <= map.mappedSize
+                        else { break }
+                        let off = delta
                         let v = map.mapped.assumingMemoryBound(to: UInt64.self)[off / 8]
                         let next = (v >> 51) & 0x7FF
                         if v >> 63 == 1 {   // bind

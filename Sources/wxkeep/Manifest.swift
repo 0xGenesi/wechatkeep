@@ -107,16 +107,29 @@ enum Manifest {
               let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]) else {
             return nil
         }
-        // JSONSerialization 无紧凑分隔符选项：手工去空白等价于 separators=(',',':')
+        // JSONSerialization 无紧凑分隔符选项：手工去空白等价于 separators=(',',':')。
+        // 148 轮 D-6 收口：JSONSerialization 把 "/" 转义成 "\/"，Python
+        // json.dumps 不转义——清单任一字符串含 "/" 即两实现 canonical 分歧
+        // → 恒拒载（fail-closed 死锁）。字符串语境内把 `\/` 归一为 `/`
+        //（反斜杠暂扣，遇转义字符再决定去留），与 sign_manifest.py 的
+        // canonical_bytes 逐字节对齐（转义语义只剩 Python 同款的 \" \\ \n 等）。
         var out = Data(capacity: data.count)
-        var inString = false, escape = false
+        var inString = false
+        var pendingBackslash = false
         for b in data {
             let c = Character(UnicodeScalar(b))
-            if escape { escape = false; out.append(b); continue }
             if inString {
-                if c == "\\" { escape = true }
-                inString = c != "\""
-                out.append(b); continue
+                if pendingBackslash {
+                    pendingBackslash = false
+                    if c == "/" { continue }          // \/ → /（对齐 Python 不转义斜杠）
+                    out.append(0x5C)                  // 其余转义保留反斜杠
+                    out.append(b)
+                    continue
+                }
+                if c == "\\" { pendingBackslash = true; continue }
+                if c == "\"" { inString = false }
+                out.append(b)
+                continue
             }
             if c == "\"" { inString = true; out.append(b); continue }
             if b == 0x20 || b == 0x0A || b == 0x09 || b == 0x0D { continue }

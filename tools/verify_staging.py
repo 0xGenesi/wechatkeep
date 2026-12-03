@@ -103,14 +103,28 @@ def main():
         ("update.arm", arm, stag("update", "arm64") + old.get("update", [])),
     ]
     fails = 0
+    ran = 0
     for name, dylib, entries in groups:
         if not os.path.exists(dylib):
+            # 148 轮复核（P3）：缺切片的组显式 skipped 行——此前静默 continue，
+            # 双切片全缺时 0 组运行仍打「全部通过」exit 0，违背本工具自己的
+            # 合同（「输出含 skipped: 即判失败」）。
+            print(f"  [skipped] {build} {name} — 切片缺失: {dylib}")
             continue
+        if not entries:
+            print(f"  [skipped] {build} {name} — 无条目（staging/目录均无该面）")
+            continue
+        ran += 1
         ok, msg = run_group(f"{build}.{name}", dylib, entries)
         mark = "PASS" if ok else "FAIL"
         print(f"  [{mark}] {build} {name} ({len(entries)} 条){(' — ' + msg) if msg and not ok else ''}")
         fails += 0 if ok else 1
-    print(f"  {build}: {'全部通过' if not fails else f'{fails} 组失败'}")
+    if ran == 0:
+        # 148 轮复核（P3）：0 组运行（切片全缺/条目全空）= vacuous green
+        # ——拼写错误的 --build 此前也报「全部通过」。
+        print(f"  {build}: FAIL — 0 组实际运行（切片/条目全缺；--build 拼错或派生未跑？）")
+        sys.exit(1)
+    print(f"  {build}: {'全部通过' if not fails else f'{fails} 组失败'}（{ran} 组运行）")
     sys.exit(1 if fails else 0)
 
 

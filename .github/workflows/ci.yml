@@ -162,8 +162,19 @@ jobs:
             # 与人工 push 竞态防护（270350 合入日实测：人工提交落在签名窗
             # 内 → fetch first 拒推 → 签名提交丢失）。重试三次 rebase 拉
             # 平后重推；仍败则报错退出（下次 CI 会再签）。
+            # 148 轮（P2）：rebase 落上的签名是对 **rebase 前**文件哈希签的
+            # ——竞方提交若动了 config.json/signatures.json，master 会带上
+            # 哈希脱节的清单（CLI 全量 invalid 拒载），而 ci.yml 无 schedule
+            # 触发，静仓下该态无限期滞留。每轮 rebase 成功后**就地重签**再推。
             for i in 1 2 3; do
-              git pull --rebase --autostash origin master && git push && break
+              if git pull --rebase --autostash origin master; then
+                "$SIGNENV/bin/python" tools/sign_manifest.py --key "$KEYFILE" --min-cli "$MIN_CLI"
+                if [ -n "$(git status --porcelain manifest.json manifest.sig)" ]; then
+                  git add manifest.json manifest.sig
+                  git commit -m "chore(data): re-sign manifest after rebase [skip ci]"
+                fi
+                git push && break
+              fi
               [ "$i" = 3 ] && exit 1
               sleep 15
             done

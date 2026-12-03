@@ -44,11 +44,31 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--key', required=True, help='Ed25519 私钥 PEM 路径（PKCS8）')
     ap.add_argument('--root', default='.', help='待签署目录（含受保护文件）')
+    ap.add_argument('--min-cli', default=None, metavar='VER',
+                    help='清单 min_cli（缺省从 WxkeepCLI.swift SSOT 提取，'
+                         '提取失败硬失败——147 续④剥键事故同门）')
     args = ap.parse_args()
     root = os.path.abspath(args.root)
+
+    # 148 轮（147 续④同门）：本工具此前不携带 min_cli——本地按 merge_staging
+    # 提示语跑一次重签就会把清单里的 min_cli 剥掉（CLI 落后提示面失明）。
+    # 缺省走 CI 同款 SSOT 提取（WxkeepVersion.current），失败即退出不裸签。
+    min_cli = args.min_cli
+    if min_cli is None:
+        swift = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'Sources', 'wxkeep', 'WxkeepCLI.swift')
+        try:
+            src = open(swift).read()
+        except OSError:
+            sys.exit(f'无法读取 {swift}（min_cli SSOT 提取失败）——用 --min-cli 显式指定')
+        m = re.search(r'static let current = "([0-9][0-9.]*)"', src)
+        if not m:
+            sys.exit('无法从 WxkeepCLI.swift 提取版本号（min_cli SSOT）——用 --min-cli 显式指定')
+        min_cli = m.group(1)
+
     files = {rel: sha256_file(os.path.join(root, rel)) for rel in PROTECTED}
     manifest = {'schema': 1, 'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-                'files': files}
+                'files': files, 'min_cli': min_cli}
     # 146 轮 T-26：canonical 规范形补 ensure_ascii=False——兄弟实现
     # sign_manifest.py 在 124 轮已改（Swift JSONSerialization 对齐），本处
     # 默认 True 未同步：非 ASCII 字段上两工具签出不同字节 = 签名互不兼容。
@@ -67,7 +87,8 @@ def main():
     try:
         cur = json.load(open(mpath))
         if isinstance(cur, dict) and cur.get('schema') == manifest['schema'] \
-                and cur.get('files') == files:
+                and cur.get('files') == files \
+                and cur.get('min_cli') == manifest.get('min_cli'):
             cur_canonical = json.dumps(cur, sort_keys=True, separators=(',', ':'),
                                        ensure_ascii=False).encode()
             verdict = None
