@@ -107,7 +107,7 @@ jobs:
             270353) V=4.2.0.17 ;; 270385) V=4.2.0.49 ;; 270386) V=4.2.0.50 ;;
             270387) V=4.2.0.51 ;; 270389) V=4.2.0.53 ;; 270390) V=4.2.0.54 ;;
             # 4.2.1 线（147 轮 Q-08 补映射；官方 CDN 直链名 145 轮实证）
-            270601) V=4.2.1.9 ;; 270604) V=4.2.1.12 ;;
+            270601) V=4.2.1.9 ;; 270604) V=4.2.1.12 ;; 270605) V=4.2.1.13 ;;
             *) echo "::error::no CDN version mapping for $BUILD (add to the case map)"; exit 1 ;;
           esac
           URL="https://dldir1v6.qq.com/weixin/Universal/Mac/xWeChatMac_universal_${V}_${BUILD}.dmg"

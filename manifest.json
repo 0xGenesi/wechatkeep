@@ -1,9 +1,9 @@
 {
- "schema": 1,
- "generated_at": "2026-12-03T14:18:29Z",
- "files": {
-  "config.json": "9c9baec2768f64fd70e0911867a60fd91c318f852a2aaed25615f3eee3d0c925",
-  "signatures.json": "8de85bd33903b4ac8d96f9fb202c6fb52e57f8b36c19a979e38b96f329f86933"
- },
- "min_cli": "0.2.20"
+  "schema": 1,
+  "generated_at": "2026-12-07T13:25:27Z",
+  "files": {
+    "config.json": "9c9baec2768f64fd70e0911867a60fd91c318f852a2aaed25615f3eee3d0c925",
+    "signatures.json": "f3f2e3198ccce849c9a51d9bd3da8c1cdc373b43f89e4bacce4b803257ea1de1"
+  },
+  "min_cli": "0.2.20"
 }
