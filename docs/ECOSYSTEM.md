@@ -1,6 +1,8 @@
-# 生态与安全态势（2026-11-07 全网调研）
+# 生态与安全态势（2026-11-07 全网调研；2026-12-07 增补）
 
 > 以专家身份对竞品格局、macOS 安全演进、合规风险做的一轮全网核实。所有 GitHub 事实经 API 直接核对；本文取代 [related-tools-analysis.md](related-tools-analysis.md) 的生态快照（该文档保留为 2026-09/10 历史记录）。
+>
+> **2026-12-07 增补（149 轮全网复调研，全节事实经 API/CDN 当日重核）见文末 §7。**
 
 ## 1. 微信 macOS 版本动态
 
@@ -50,3 +52,37 @@
 ## 更新纪律
 
 本文是时点快照，竞品状态随时间必然漂移。下一轮全量刷新建议触发条件：微信 4.3 出现 / 本仓竞品出现 4.2.0 线覆盖 / macOS 28 beta 发布（Rosetta 收尾确认）。
+
+## 7. 2026-12-07 增补（149 轮全网复调研）
+
+### 7.1 版本动态：**更新通道开始绕过 CDN 归档（day-0 管道新威胁面）**
+
+- 官网/zsbai 仍停在 **4.2.1.12/270604**；版本化归档 `…_4.2.1.13_270605.dmg`（11-26）= staging 态，本仓 148 轮已 day-0。当前 tip 即 270605。
+- **270627（4.2.1 线新构建）已在野**（2026-12-06）：zengtianli/WeChatTweak [PR #14](https://github.com/zengtianli/WeChatTweak/pull/14)「支持 4.2.1 (270627) Apple Silicon」+ issue #15 用户催更。**官方 CDN 无归档**（前向网格 270602-270645 × 多版本名 × 多 URL 模式全 404；PR 作者亦明示未取得安装包）——更新通道分发、归档窗口已关。
+- **270416（4.2.0 线）同为无归档缺口**：zengtianli PR #12（11-23 合并）；fzlzjerry #98 用户提及。本仓 4.2.0 线止于 270390。
+- **gen5 配方对 270627 预期成立**：PR #14 config 的守卫 cbz 原始字 `60060034` + store 位 `+0x3D8` 与本仓 gen5 表（derive_build_from_cdn.py:60）完全一致——装机用户可走 `wxkeep locate` auto-locate 兜底（expected 门兜底真实性）。
+- **watcher 动作**：270627/270416 置顶观察名单（ROADMAP 149）；CDN 归档出现即 day-0；zengtianli 合并后的 config 可作 AGPL 溯源的第二来源（`source` 字段记社区出处）。PROBE_AHEAD=8 / X_WINDOW=512 对 +22 跳号够用。
+
+### 7.2 竞品格局刷新
+
+| 项目 | 2026-12-07 状态 | 变化 |
+|---|---|---|
+| zengtianli/WeChatTweak | 最活跃（11-23 push）；已适配 270416/270627（PR #12/#14） | **字节派首次在无归档构建上抢跑 3-4 天** |
+| X1a0He/X1a0HeWeChatPlugin | 活跃（12-03 push，2.17.1）；issue #212 确认跑在 4.2.1.13 | 功能重心转向 MCP/红包自动化（高风控面，其仓无封号爆发） |
+| sunnyyoung/WeChatTweak-macos | 停更 >10 个月（pushed_at 2026-02-08） | 不变 |
+| fzlzjerry/wechat-antirecall | 活跃（11-13）；issue 集中 270350/270390/**270416** 适配请求 | — |
+| lich0821/WeChatFerry | **archived（2026-07-10，6.8k★）** | wcferry 系主体死亡 |
+| zetaloop/BetterWX (Win) | v2.2.0（12-02）适配 Windows 4.2.1.11（跟进滞后 ~5 天） | RevokeMsgPatcher [#1269](https://github.com/huiyadanli/RevokeMsgPatcher/issues/1269)（12-07）：打补丁后视频无法播放 = **跨平台函数改动回归信号**，对 macOS 线是前瞻指标 |
+
+- 独占窗口结论加强：4.2.0 后段/4.2.1 线仍只有本仓覆盖最全（双架构 132 构建）。
+
+### 7.3 合规面：DMCA 战役第二季（2026-06 至 10）——**全部命中 db 导出类**
+
+- `github/dmca` 2026/06–10 全量扫描：**37 份 notice，目标全为数据库解密/导出/聊天记录类**（chatlog_alpha 反复投诉、wechat_db_tool、WxEcho、wechat_export、wechat-db-decrypt-macos、docker-wxcli 等），明文引用 17 U.S.C. §1201(a)/(b) + "Protected Database Design"。**防撤回补丁类无一在列**。2026-11 起无新 notice。
+- **`dbkeys recover`（FTS 导出撤回原文）功能上与被打击的「聊天记录导出」类相邻**——维持既定对策不变：本机自用定位、不做批量导出 UI、多 remote 迁移预案（§6）。
+- 微信封号/风控：2026 下半年无 macOS 防撤回用户封号潮的新报道（GitHub issue 全网检索 + X1a0He 仓内无爆发）。
+
+### 7.4 macOS 27 / Homebrew
+
+- **macOS 27**：无新发现。27.2.1 本机全链在役；frida 11-28 至 12-05 连发 6 版（17.28.1→17.31.0，含 macOS 资产）= 注入生态健康。Rosetta 结论不变（28/2027 秋终结）。
+- **brew trust**：本机 Homebrew 7.0.16 实证 `brew trust 0xGenesi/tap` 有效且已入官方 Manpage（`trust-options-target-`）；README/MAINTAINING 表述**不改**。风险注记：7.0.x 信任语义每周滚动（7.0.11 收窄 install 面、7.0.17 修 untap 边界）——升级 brew 时复验一次即可。

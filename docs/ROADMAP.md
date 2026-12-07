@@ -1,5 +1,111 @@
 ## 当前优先级队列（2026-10-28 增补；77 续⑰-㉕ 逆向系列后）
 
+> **149 轮（2026-12-07·读全源码 + 完成登记项 + 四路深审 + 全网复调研一次性收口）**：
+> 用户令「先读整个软件源码 + 完成全部可完成未完成项 + 补新库补丁 + 提前一次
+> 找全问题（可全网/GitHub 搜索）+ 以专家身份朝完美软件对齐 + 最后审计修复，
+> 需用户在场的留到下次」。**①watcher/day-0 面**：zsbai 15 release 全已知
+>（最新 4.2.1.12=270604）；CDN 线性探测（X=270604，滞后态设计内）270606-613
+> 全 404——**270605 仍是 tip，本轮无 day-0 要做**。**全网复调研（agent+人工
+> 核证）抓到新威胁面：270627（4.2.1 线，12-06 zengtianli PR #14）与
+> 270416（4.2.0 线，PR #12）已 in-awild 且官方 CDN 无归档（前向网格全 404）
+> ——更新通道开始绕过归档，「CDN 存档→day-0」管道路径被绕行；gen5 配方对
+> 270627 预期成立（cbz 60060034/store +0x3D8 双源与本仓 gen5 表一致），
+> 装机用户 locate auto-locate 兜底可打（expected 门保真）；两构建置顶观察
+> 名单（归档出现即 day-0；zengtianli config 可作 AGPL 溯源第二来源）。
+> DMCA 战役第二季（06-10，37 份 notice 全部 db 导出类）+ 竞品表刷新
+>（WeChatFerry archived/sunnyyoung 停更 10 月/X1a0He 适配 4.2.1.13）+
+> brew trust 7.0.16 实证有效 + macOS 27 无新障碍——全节入 ECOSYSTEM §7。**
+> **②145 轮登记项落地**：4.2.1 线行为级 verify spec——gen5 叶子形谓词实锤
+>（SSO 解码内联 + movk 立即数 needle，零 bl 零懒初始化槽；三构建逐反汇编
+> 核实），revoke_arm64_gen3/revoke_x64 各 +3 verify_variants（270601/604/605），
+> arm64 三构建本机实弹全绿（谓词真值 revokemsg=1/sysmsg=0/NewMsg=0/""=0，
+> worker 空 spec 通道直通）；x64 三条待 CI Rosetta 腿；arm64-verify 映射补
+> 270605→4.2.1.13。GUI 周期刷新/系统通知落地：15min Timer + UNUserNotifi
+> cation 状态变化推送（授权拒绝=纯图标面；裸进程 bundle 门防抛异常）——
+> 「微信自升级冲掉补丁」从静默失守变主动推送；README 诚实注记同步。
+> dylib 备份出 bundle 路由（A-2(a)）＝已裁决关闭（Backup.swift 在档实证
+> 无害维持原位）。**③270605 hooks 行补齐（lane4 P2）**：runtime install 对
+> 当前最新构建结构性不可武装（knownHooks 止于 270604）——双架构 UUID 派生
+> + 位点字节/FUNCTION_STARTS 距离本机切片实测恒等后按 270604 同值入表
+>（86 行；FuncSizeContract/TableContract 契约锁随扩）。
+> **④四路并行深审**（CLI·UX·doctor / 数据·密码·供应链 / 引擎·配方·派生 /
+> runtime·GUI·CI·工具链，四 agent 全量读 + 逐条人工复核——复核再抓一枚
+> agent 外真伤：修复首版把 `\/`→`/` 写成 append 两次产出 `//`，新回归锁
+> 当场抓获重修）。**幽灵修复两枚实锤**（148 记录在案但代码从未落地的项）：
+> Verifier 探针行数合同门（run() 解析后行数==带 text 探针数才返回，
+> mismatch fail-closed——探针文本含 `|`/协议漂移的静默丢行假绿面）；
+> Manifest D-6 斜杠归一本身写坏（`continue` 吞斜杠字节——`{"a":"x/y"}`→
+> `{"a":"xy"}` vs Python `{"a":"x/y"}`：带斜杠键恒 invalid + canonical
+> 碰撞投影，148 测试全绿因 fixture 无斜杠签/验自洽）。**P1×3**：Manifest
+> 斜杠（上）/ ensureUserDataDir 递归 chown 收域（saveStore 把显式 --keys
+> 父目录传入，sudo `--keys /tmp/x.json` 曾 chown -R 整棵 /tmp，~/db.json
+> → 整个家目录；只碰新建链与 userData 子树）/ Doctor.executingSliceStates
+> fat 误判（per-target 判「二进制无本机切片」——fat 构建单架构 target 恒
+> 报假 Rosetta verdict，270152 revoke 仅 x64 + arm64 机 = 假 protected；
+> 增 binaryHasNativeSlice 头读 + 四支语义，no-native-entry 标签 + 定向
+> verdict）。**P2×7**：foreign journal exit1（Report 增 journal_foreign
+> 机读位——克隆机上健康本体被 doctor 永久报警 + next_command 被抹；
+> 处置指引保留）/ runtime remove 孤儿跳板臂 journal 收口（「重跑 remove
+> 幂等」处方在跳板未还原前 100% 复现同败 = 死循环，零字节臂 R-3 纪律）/
+> `--only keeptip` 假「部分未命中」警告（别名豁免从 only==["revoke"] 单
+> token 泛化为别名映射命中，146 同轮加的 keeptip 别名漏豁免 + 多 token
+> 形态同门）/ min_cli 落后提示对目标人群结构性不可达（0.2.19 CLI 读
+> min_cli 清单恒 invalid = 假篡改指控 + OTA 对最需要它的人群关闭——两级
+> 签名复核：现役投影失败回退 base 三键投影，过 = 真实清单含未知可选键，
+> 结构完整性零放松；回归锁三方）/ merge_staging addr 大小写键（目录 50 条
+> 大写 addr × 派生链恒小写：T-05 冲突门被绕行产双条目 + backfill 静默
+> 0 条；_addr_key 归一，对齐 Swift D-3）/ sudo recover 输出 root 属主
+>（148 saveStore 同型漏网：目录 ensureUserDataDir + 报告归还真实用户）/
+> CI 双腿 + mutation_test 裸并行测试（Q-06 同型假红只在 make test 收口过
+> ——ci.yml ×2 与 TEST_CMD 补 --no-parallel）。**P3 批（逐条复核落地）**：
+> LC 必崩态 verdict 首选处方改 remove（install 预检必拒）/ interrupted
+> default 臂前增 resigned 非 revoke 域臂（--only update 完成态不再谎报
+> half-applied 开 restore 重处方）/ --no-resign 静默跳过偏好块补明示 /
+> RecipeEngine FD4（Q 寄存器 128 位 LDR）imm12 <<3→<<4（146 D-14 落地）/
+> probeBareRet lipo 补 deadline 120 / resolveRecipes 两调用点补 identifier
+> （多 target 同 binary 时 recipeResolutionFailed 指认）/ gen_verify_spec
+> 双生成器 fn{n} 超语义周期改为 stderr 告警不产出（worker 只认
+> memcmp/strlen）/ arm64 zero-region 回扫命中 break（旧取「最远」对，
+> 清错 16B 槽）/ verify_derivations known_hooks 正则对账门（字面数据行
+> 计数≠解析数即硬失败——正则漂移静默缩表假绿；上线即校准 86=86）+
+> hook parse 检查 catalog/derived 实参对调修正（FAIL 标签换位误导排障）/
+> verify arm64 spec 硬编码 gen3 解耦（变体按数据全配方扫描，legacy 兜底）/
+> watch-wechat Auto-PR 死码收口（opened=kept 被尾行无条件 yes 覆写——
+> 净行为本就是 148 注释的既定意图，删死码 kept→显式 yes）/ gen_matrix
+> KNOWN_DISPLAY 补 270605=4.2.1.13（COMPATIBILITY 首行版本列一直 "?"）/
+> runtime.m load_hooks_from 无条件赋值（`if (n>0)` 违背头注合同——热重载
+> 全拒时旧表残留行静默接管）/ readTip 布尔与 dylib cfg_bool 同规（手写
+> `<string>YES</string>` 进程 true 展示 false）/ SafeWrite.createExclusive
+> 撕件清理（ENOSPC 撕件被 EEXIST 友好报错说成「已存在」）/ Recover 双
+> DateFormatter 锚 en_US_POSIX（佛历 2569 实测；148 锚了兄弟文件漏本件）/
+> sign_manifest.py min_cli SSOT 缺省提取（148 只修 openssl 孪生——双实现
+> 分叉收口，147 续④事故本地复刻门）/ verify_manifest_openssl.sh
+> ensure_ascii=False（T-26 孪生漏网）+ mktemp 私有目录 trap 清扫（T-24
+> 孪生漏网）/ --app 坏 bundle 退出码统一 64（validate → ValidationError；
+> transform 侧 64 vs buildNumber 侧 1 判据分裂）/ update-guard/privacy-
+> guard 运行守卫扩面到偏好域属主（--app 克隆体时漏查运行中的主微信 =
+> 「退出后重试」死循环）/ runtime status 克隆自计滤除 / README 卸载④
+> 「恢复遥测键」失实表述改如实 / 内嵌公钥 ↔ keys/release.pub 一致性锁。
+> **登记不动/存疑（复核后判登记）**：Patcher alreadyPatched 短路绕 expected
+> 门（错址+巧合同字节假 already——收紧须与归一化条目 ambiguous 语义统一
+> 后一并改，现 strict verify 兜底）/ 预武装窗 hooks 表写读无锁（纳秒窗
+> + uuid/序言门双层 fail-safe，锁的重构风险 > 实害）/ isTipDocument 短语
+> 误判（实测 synced=0 防御分支，判别双条件化待实测驱动）/ 输出文案全中
+> 文化统一（风格面，批量改无功能值）。
+> **⑤回归面**：399 测/56 套件全绿（+3：canonicalDataKeepsSlashBytes——
+> 首版修复产出 `//` 被它当场抓获 / baseCanonicalFallbackForFutureOptional
+> Keys / embeddedPublicKeyMatchesRepoFile；DoctorTests executingSlice 四支
+> + binaryHasNativeSlice 真 thin fixture；RuntimeConfig 契约锁 86 行/43
+> 构建）；runtime.m 双架构 clang 零警零错；L18 PASS（132/2203 不变）；
+> verify_derivations 270601/604/605 全 7/7 PASS（新对账门在役）；openssl
+> 独立验签重写后 ✓；GUI release 编译过；mutation 锚 29 全 canonical
+>（M14/M27 随两级签名门重锚）。**⑥遗留下窗（需用户在场）**：dbkeys
+> capture 实弹（get-task-allow 随包注入——需 sudo patch 重签+重登微信）；
+> 真机 4.2.1/270605 撤回验证 + 新 verify spec 真件行为级；runtime
+> remove&&install+SMOKE；brew 实机 fetch+audit；GUI 实机点检（新通知/
+> 周期刷新首授权流程）；clone 建删；x64 verify spec CI Rosetta 腿闭环
+>（arm64-verify dispatch 270605）。
+>
 > **148 轮（2026-12-03·270605 day-0 全量适配 + 四路并行深审一次性收口 + tag 收口）**：
 > 用户令「读全源码 + 完成全部可完成未完成项 + 补新库补丁 + 提前一次找全问题 +
 > 最后审计修复」。**①day-0 全链（watcher→全量）**：watch 抓到 270605（4.2.1.13，
