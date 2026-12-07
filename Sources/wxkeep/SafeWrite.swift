@@ -82,8 +82,18 @@ enum SafeWrite {
                           userInfo: [NSLocalizedDescriptionKey:
                             "create → \(url.path) 失败: \(String(cString: strerror(errno)))"])
         }
-        defer { close(fd) }
-        let fh = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
-        try fh.write(contentsOf: data)
+        do {
+            defer { close(fd) }
+            let fh = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+            try fh.write(contentsOf: data)
+        } catch {
+            // 149 轮（lane2 P3）：写中途失败（ENOSPC/IO）留撕件——重跑同
+            // 路径被 EEXIST 门拒绝并告知「输出已存在」，用户以为存在的是
+            // 完整报告，实为不可读撕件（唯一复原结果可能就此被误弃）。
+            // 对照 Backup.make:91 同款失败即清。删除失败保守保留（撕件
+            // 在场总比误删可能完整的文件差——此处文件必是本轮新建的半截）。
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
     }
 }

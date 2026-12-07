@@ -31,6 +31,13 @@ ROOT = os.path.dirname(HERE)
 STALE_DAYS = 7
 
 
+def _addr_key(e):
+    """addr 去重/回填匹配键（149 轮 lane3 P2）：小写归一——目录早期派生
+    形态含大写 addr，派生链产物恒小写；None（recipe 条目）原样返回。"""
+    a = e.get("addr")
+    return a.lower() if a else a
+
+
 def entry_conflicts(cur, new):
     """同址条目是否实质冲突（146 轮 T-05）。
     asm 双方在场且不同 → 冲突；expected 双方在场且零交集 → 冲突
@@ -108,9 +115,15 @@ def merge(cfg, staging_dir, force=False):
                     continue
                 have = {}
                 for e in ct["entries"]:
-                    have.setdefault((e["arch"], e.get("addr")), e)
+                    # 149 轮（lane3 P2）：addr 键小写归一——目录 50 条大写
+                    # addr（269336/269631 等早期派生形态）× 派生链恒小写产物
+                    # 同址异形时键不命中 → 绕过 T-05 冲突门直接追加双条目
+                    #（该构建 overlappingEntries 恒拒，patch 永久打不上）；
+                    # 下方 backfill 匹配同病 → 回填静默 0 条。对齐 Swift
+                    # Config merge 的 D-3 修法。None（recipe 条目）原样作键。
+                    have.setdefault((e["arch"], _addr_key(e)), e)
                 for e in t["entries"]:
-                    key = (e["arch"], e.get("addr"))
+                    key = (e["arch"], _addr_key(e))
                     if key not in have:
                         ct["entries"].append(e)
                         added += 1
@@ -130,7 +143,8 @@ def merge(cfg, staging_dir, force=False):
                     if ct["identifier"] != b["identifier"]:
                         continue
                     for e in ct["entries"]:
-                        if (e["arch"] == b["arch"] and e.get("addr") == b["addr"]
+                        if (e["arch"] == b["arch"]
+                                and _addr_key(e) == _addr_key(b)
                                 and not e.get("expected")):
                             e["expected"] = b["expected"]
                             backfilled += 1

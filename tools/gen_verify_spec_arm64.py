@@ -108,6 +108,7 @@ def main():
     stubs = {}          # stub VA hex → semantic
     zero = []
     semantic_cycle = ["strlen", "memcmp", "memcmp", "memcmp"]
+    unknown_stubs = 0   # 149 轮：超语义周期的桩计数（stderr 告警，不入 spec）
     insns = list(MD.disasm(code, pred))
     words = [int.from_bytes(code[j:j+4], 'little') for j in range(0, len(code) - 3, 4)]
 
@@ -123,10 +124,23 @@ def main():
         if is_adrp(w[0]) and is_ldr_imm_x16(w[1]) and is_br_x16(w[2]):
             key = format(tgt, 'X')
             if key not in stubs:
-                stubs[key] = (semantic_cycle[len(stubs)]
-                              if len(stubs) < len(semantic_cycle) else f"fn{len(stubs)}")
+                # 149 轮（lane3 P3）：超出语义周期的桩此前标 fn{n}——Swift
+                # worker 只认 memcmp/strlen（其余 exit 4 = 整场 verify 永久
+                # 「spec 不适用」跳过），函数多一个间接调用（编译器波动即
+                # 可）就会静默产出不可用 spec。显式告警 + 不产出未知 kind，
+                # 派生失败可见而非装绿。
+                if len(stubs) < len(semantic_cycle):
+                    stubs[key] = semantic_cycle[len(stubs)]
+                else:
+                    print(f"⚠ 谓词含第 {len(stubs)+1} 个桩 0x{tgt:X}——超出 "
+                          f"strlen/memcmp 语义周期（worker 无法重定向，该 spec "
+                          f"不可用）；请人工确认语义后手编 spec", file=sys.stderr)
+                    unknown_stubs += 1
 
-    # 懒初始化槽：memcmp（第 2 个桩）调用前最近的一对 adrp+add X1
+    # 懒初始化槽：memcmp（第 2 个桩）调用前最近的一对 adrp+add X1。
+    # 149 轮（lane3 P3）：命中后 break——旧代码扫满整个回看窗，窗口内有
+    # 多对 adrp+add 时「离 memcmp 最远」的一对胜出（取反了「最近」语义，
+    # 清错 16B 槽 → 谓词读垃圾/被误判家族不符）。
     memcmp_stub = next((int(k, 16) for k, v in stubs.items() if v == 'memcmp'), None)
     if memcmp_stub:
         for j, insn in enumerate(insns):
@@ -142,6 +156,7 @@ def main():
                             offv = int(parts[-1].replace('#', ''), 16)
                             slot = page + offv
                             zero = [[format(slot, 'X'), '16']]
+                            break
                 break
 
     spec = {
@@ -150,6 +165,9 @@ def main():
         "probes": [["revokemsg", "1"], ["sysmsg", "0"], ["NewMsg", "0"], ["", "0"]],
         "_generated": f"arm64 predicate 0x{pred:X} (cbz 0x{site:X}) on {args.dylib}"
     }
+    if unknown_stubs:
+        print(f"⚠ {unknown_stubs} 个未知桩未入 spec——stubs 不完整，行为验证 "
+              f"结论无效，勿入库", file=sys.stderr)
     if args.variant:
         spec = {"builds": [args.variant], **spec}
     print(json.dumps(spec, indent=2))

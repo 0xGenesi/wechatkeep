@@ -10,6 +10,7 @@
 // （Intel brew 位）。
 
 import AppKit
+import UserNotifications
 
 struct DoctorReport {
     let build: String
@@ -253,6 +254,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// NSMenu 无公开 isVisible——用 delegate 开合回调自跟踪（主线程回调）。
     var menuIsVisible = false
 
+    // MARK: 周期刷新 + 状态变化通知（145 轮登记项落地）
+
+    /// 菜单不开也保持图标/状态新鲜：每 refreshInterval 后台跑一轮 doctor
+    ///（与菜单展开路径共用 doctorInFlight/3s 去重——定时 tick 撞上手动
+    /// 刷新不会双跑）。doctor 内部跑 codesign/spctl/崩溃扫描，15 分钟
+    /// 一轮对电池与 CPU 都可忽略；比菜单态陈旧 15 分钟内是设计内窗口。
+    static let refreshInterval: TimeInterval = 15 * 60
+    var periodicTimer: Timer?
+
+    /// 最近一次**成功** doctor 的 overall（通知变化检测的基准；失败轮不
+    /// 参与比较——瞬态 doctor 失败不制造「状态变化」噪声）。
+    var lastSuccessfulOverall: String?
+    /// 通知授权结果（启动时请求一次；拒绝/异常 = 纯图标面，不重试打扰）。
+    var notificationsEnabled = false
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         statusItem.button?.title = "🛡"
@@ -260,6 +276,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
+        setupNotifications()
+        periodicTimer = Timer.scheduledTimer(
+            withTimeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
+            self?.dispatchDoctorRefresh()
+        }
         // 146 轮 P2：启动即渲染「检查中…」，首轮 doctor 前不再空白菜单。
         rebuildMenu(nil)
         doctorQueue.async { [weak self] in
@@ -268,6 +289,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let outcome = self.runDoctor()
             DispatchQueue.main.async {
                 self.cliVersionCheck = vc
+                self.apply(outcome)
+            }
+        }
+    }
+
+    /// 状态变化系统通知（可选能力）：微信自升级把补丁冲掉（overall 翻成
+    /// unsupported_build/mixed）是「图标变了但用户没在看菜单」的静默失守
+    /// ——通知把失守变成主动推送。授权拒绝时一切照旧（图标面不受影响）；
+    /// 裸进程（swift run，无 bundle id）UNUserNotificationCenter 会抛异常
+    /// ——bundle 门先挡。
+    func setupNotifications() {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert]) { [weak self] granted, err in
+            DispatchQueue.main.async {
+                self?.notificationsEnabled = granted
+                if let err { NSLog("wxkeep-gui 通知授权失败: \(err)") }
+            }
+        }
+    }
+
+    func postOverallChangeNotification(from old: String, to new: String, build: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "WeChatKeep 防护状态变化"
+        let oldText = overallText[old] ?? old
+        let newText = overallText[new] ?? new
+        content.body = "构建 \(build)：\(oldText) → \(newText)——点菜单栏图标查看处方"
+        let request = UNNotificationRequest(identifier: UUID().uuidString,
+                                            content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { err in
+            if let err { NSLog("wxkeep-gui 通知投递失败: \(err)") }
+        }
+    }
+
+    /// doctor 调度公共尾段（菜单展开/定时 tick 共用；去重门共用）。
+    func dispatchDoctorRefresh() {
+        if doctorInFlight { return }
+        if Date().timeIntervalSince(lastRefreshAt) < 3 { return }
+        doctorInFlight = true
+        lastRefreshAt = Date()
+        doctorQueue.async { [weak self] in
+            guard let self else { return }
+            let outcome = self.runDoctor()
+            DispatchQueue.main.async {
+                self.doctorInFlight = false
                 self.apply(outcome)
             }
         }
@@ -283,18 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// 3s 内重复展开直接复用旧报告。
     @objc func refresh(_ sender: Any?) {
         rebuildMenu(lastReport)   // nil 时按 phase 渲染「检查中…」或失败态
-        if doctorInFlight { return }
-        if Date().timeIntervalSince(lastRefreshAt) < 3 { return }
-        doctorInFlight = true
-        lastRefreshAt = Date()
-        doctorQueue.async { [weak self] in
-            guard let self else { return }
-            let outcome = self.runDoctor()
-            DispatchQueue.main.async {
-                self.doctorInFlight = false
-                self.apply(outcome)
-            }
-        }
+        dispatchDoctorRefresh()
     }
 
     func runDoctor() -> SafeRun.Outcome {
@@ -318,6 +374,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 已更新，重绘推迟到 menuDidClose。
         let menuOpen = menuIsVisible
         if let r = DoctorReport(json: o.stdout) {
+            // 状态变化通知：只在两个**成功**轮之间比较（失败轮不参与）。
+            let prev = lastSuccessfulOverall
+            lastSuccessfulOverall = r.overall
+            if let prev, prev != r.overall, notificationsEnabled {
+                postOverallChangeNotification(from: prev, to: r.overall, build: r.build)
+            }
             lastReport = r
             phase = .ready
             if menuOpen { menuNeedsRebuildWhenClosed = true } else { rebuildMenu(r) }
@@ -530,6 +592,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menuNeedsRebuildWhenClosed = false
             rebuildMenu(lastReport)
         }
+    }
+}
+
+/// 前台横幅：accessory/LSUIElement 应用系统默认不弹前台横幅——
+/// willPresent 显式 .banner 让状态变化即时可见（后台投递走系统横幅，
+/// 与本回调无关；两路都覆盖）。
+extension AppDelegate: UNUserNotificationCenterDelegate {
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner])
     }
 }
 

@@ -178,7 +178,13 @@ struct RecipeEngine {
             // LDR (imm, unsigned offset) 64-bit: X-reg 0xF940_0000, D-reg (V=1) 0xFD40_0000
             if (w & 0xFFC00000) == 0xF9400000 || (w & 0xFFC00000) == 0xFD400000 {
                 let rn = (w >> 5) & 0x1F
-                let imm12 = UInt64((w >> 10) & 0xFFF) << 3
+                // 149 轮（lane3 P3，146 D-14 登记落地）：FD4 = Q 寄存器（128
+                // 位）装载，imm12 单位 16B——与 64 位 F94 共用 <<3 会把池
+                // 地址算错 imm*8（误 noHit fail-soft，或理论假命中）。按
+                // 形态选 scale；Q 形池与 u64 needle 比低 8 字节（16B 常量
+                // 的低半）。
+                let scale = ((w & 0xFFC00000) == 0xFD400000) ? 4 : 3
+                let imm12 = UInt64((w >> 10) & 0xFFF) << scale
                 if let page = pageRegs[rn] {
                     let poolVA = page &+ imm12
                     if let pool = image.bytes(va: poolVA, count: 8), pool == value {

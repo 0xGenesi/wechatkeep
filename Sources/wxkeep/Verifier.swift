@@ -449,7 +449,7 @@ enum Verifier {
             }
             throw failure
         }
-        return result.stdout.split(separator: "\n").compactMap { line in
+        let parsed = result.stdout.split(separator: "\n").compactMap { line -> ProbeResult? in
             // probe|<text>|<0|1|skip>——每个 spec 探针恒出一行（构造失败也出
             // skip 行）：判定面按文本对位，位置 zip 在有跳过时会把结果 N 对
             // 到期望 N+1（假阴/假阳都出过）。
@@ -458,6 +458,23 @@ enum Verifier {
             return ProbeResult(text: String(parts[1]), returned: parts[2] == "1",
                                executed: parts[2] != "skip")
         }
+        // 149 轮收口（148 轮登记项的幽灵修复——记录在案但代码从未落地）：
+        // 行数合同门。探针文本含 `|`（signatures.json 是 OTA 数据面，未来
+        // 任一 spec 引入即触发）或 worker 输出协议漂移出多段行时，该探针在
+        // 上面的 compactMap 里静默蒸发；alignedExpectations 按文本对位后缺失
+        // 侧不再断言，其余探针过门即打「✓ matches」——判定面完全不感知的
+        // 假绿。worker 合同是「每个带 text 的探针恰一行」（无 text 的空条目
+        // worker 侧 continue），解析行数 < 该数 = 协议漂移/行损坏，fail-closed
+        // 拒判（对照：probeBareRet 路径本就有 results.isEmpty 门，主 verify
+        // 路径此前偏偏没有）。
+        let expectedRows = spec.probes.filter { $0.first != nil }.count
+        guard parsed.count == expectedRows else {
+            throw VerifyError.mismatch(detail:
+                "worker probe-row contract violated: parsed \(parsed.count) rows for "
+                + "\(expectedRows) spec probes — probe text containing '|' or worker "
+                + "protocol drift silently drops assertions; refusing to judge")
+        }
+        return parsed
     }
 
     private static func jsonString<T: Encodable>(_ value: T) -> String? {

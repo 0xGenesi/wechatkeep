@@ -158,7 +158,7 @@ enum RuntimeConfig {
     /// 68 行 = 4.1.15 全家族（除从未发布的 270087/270092）+ 270131-135
     /// + 4.2.0 线 270340-270389（11/02 补齐 340-351，11/07 补 352，
     /// 139 轮补 353+385-389，143 轮补 390）
-    /// × 双架构（40 构建 × 2 = 80 行，143 轮现量）。
+    /// × 双架构（43 构建 × 2 = 86 行，149 轮现量——270605 于 149 轮补齐）。
     ///
     /// funcSize 覆盖率（77 续②补 16 行、⑫ zsbai 回填 6 行，2026-10-26/27；
     /// 135 轮补 270352 双架构 2 行；139 轮补 270353+270385-389 双架构
@@ -322,15 +322,21 @@ enum RuntimeConfig {
         HookRow(build: "270390", uuid: "7c7c2d29-07dc-37b5-b818-cd99382361b7",
                 arch: "x86_64", hook_off: "0x4dd1910", msg_arg: 1, xml_sso_off: 0,
                 expected: "554889E54157415641554154", func_size: 5184),
-        // —— 4.2.1 线 270601/270604（145 轮补齐，gen5 代）：函数体大重排——
-        // x64 parse 序言变代（4155 4154→41 54 53，push r13/r15 消失=叶子化）
-        // fs 5184→3472；arm64 序言家族恒定、fs 4452→2608、revoke−0x1B8
-        // （gen4=−0x278）。派生链：x64=短跳守卫（84C074，4.2.1 新形）→
-        // FUNCTION_STARTS；arm64=revoke 位点所在函数起点；切片 LC_UUID 双验。
+        // —— 4.2.1 线 270601/270604（145 轮补齐，gen5 代）+ 270605（149 轮
+        // 补齐）：函数体大重排——x64 parse 序言变代（4155 4154→41 54 53，
+        // push r13/r15 消失=叶子化）fs 5184→3472；arm64 序言家族恒定、
+        // fs 4452→2608、revoke−0x1B8（gen4=−0x278）。派生链：x64=短跳守卫
+        // （84C074，4.2.1 新形）→ FUNCTION_STARTS；arm64=revoke 位点所在
+        // 函数起点；切片 LC_UUID 双验。270605 与 270604 全 23 条逐字节同构
+        //（148 轮实证）——位点/序言/fs 本机切片实测恒等后按同值入表
+        //（uuid 独立派生；hook_off 字节+FUNCTION_STARTS 距离双核对）。
         HookRow(build: "270601", uuid: "4c4c440e-5555-3144-a1ba-e2cc83c7cabd",
                 arch: "x86_64", hook_off: "0x4892ba0", msg_arg: 1, xml_sso_off: 0,
                 expected: "554889E54157415641545348", func_size: 3472),
         HookRow(build: "270604", uuid: "4c4c4411-5555-3144-a1cf-f7c450c96bbe",
+                arch: "x86_64", hook_off: "0x4890680", msg_arg: 1, xml_sso_off: 0,
+                expected: "554889E54157415641545348", func_size: 3472),
+        HookRow(build: "270605", uuid: "4c4c444e-5555-3144-a17e-2f2d21e22a31",
                 arch: "x86_64", hook_off: "0x4890680", msg_arg: 1, xml_sso_off: 0,
                 expected: "554889E54157415641545348", func_size: 3472),
         HookRow(build: "270353", uuid: "8cb5f29e-fc1d-3d47-897a-272a4651e916",
@@ -355,6 +361,9 @@ enum RuntimeConfig {
                 arch: "arm64", hook_off: "0x413bca8", msg_arg: 1, xml_sso_off: 0,
                 expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
         HookRow(build: "270604", uuid: "4c4c4478-5555-3144-a131-30f3f94d8ecc",
+                arch: "arm64", hook_off: "0x41390a8", msg_arg: 1, xml_sso_off: 0,
+                expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
+        HookRow(build: "270605", uuid: "4c4c447a-5555-3144-a1f1-697c7ee0a451",
                 arch: "arm64", hook_off: "0x41390a8", msg_arg: 1, xml_sso_off: 0,
                 expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
         HookRow(build: "270084", uuid: "a08e3e78-cc29-3927-9375-883c644d8ff8",
@@ -660,6 +669,19 @@ enum RuntimeConfig {
 
     // MARK: - tip 文案管理（`wxkeep runtime tip`）
 
+    /// 布尔键解析（149 轮 lane4 P3）：与 dylib 侧 cfg_bool（147 轮加了手写
+    /// 字符串容忍）同规——NSNumber 直读、NSString 走 boolValue（YES/1/true
+    /// 等）、其余=缺省。此前 readTip 用 `as? Bool`：手写 `<string>YES</string>`
+    /// 在进程里真实生效（rewrite_self=true），CLI 展示面却读 false——展示
+    /// 与行为相反，排障反向误导。
+    private static func cfgBool(_ dict: [String: Any], _ key: String, _ dflt: Bool) -> Bool {
+        switch dict[key] {
+        case let n as NSNumber: return n.boolValue
+        case let s as String: return (s as NSString).boolValue
+        default: return dflt
+        }
+    }
+
     /// 文案配置的当前值（候选序首个存在者；全缺失 → 全部缺省）。
     /// candidates 供测试注入（缺省 = 真实选径）。
     static func readTip(at candidates: [URL]? = nil) -> (text: String?, rewriteSelf: Bool, keepMessage: Bool) {
@@ -668,8 +690,8 @@ enum RuntimeConfig {
         } ?? effectiveConfigDict()
         guard let dict else { return (nil, false, true) }
         let text = dict["tip_text"] as? String
-        let rewriteSelf = dict["rewrite_self"] as? Bool ?? false
-        let keepMessage = (dict["keep_message"] as? Bool) ?? true
+        let rewriteSelf = cfgBool(dict, "rewrite_self", false)
+        let keepMessage = cfgBool(dict, "keep_message", true)
         return (text?.isEmpty == true ? nil : text, rewriteSelf, keepMessage)
     }
 

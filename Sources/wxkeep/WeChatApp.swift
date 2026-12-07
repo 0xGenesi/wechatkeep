@@ -1,3 +1,4 @@
+import ArgumentParser
 import Foundation
 
 /// App-bundle helpers: version, running check, binary resolution, writability.
@@ -20,7 +21,14 @@ enum WeChatApp {
     static func validate(_ url: URL) throws {
         let plist = url.appendingPathComponent("Contents/Info.plist")
         guard FileManager.default.fileExists(atPath: plist.path) else {
-            throw AppError.invalidApp(url.path)
+            // 149 轮（lane1 P3）：「--app 不是 bundle」是**输入校验**——
+            // ValidationError（ArgumentParser exit 64）与 --app transform 的
+            // 同类拒绝同码。此前走 AppError（exit 1）：同为坏 bundle 输入，
+            // transform 侧「不是 .app 目录」exit 64、这里 exit 1——脚本判据
+            // 分裂。buildNumber 的 invalidApp 保持原样（doctor 以 try? 容忍
+            // 「build unknown」态，不走本门）。
+            throw ValidationError(
+                "\(url.path) is not a WeChat.app bundle — pass --app /Applications/WeChat.app")
         }
     }
 

@@ -384,8 +384,18 @@ struct Config {
     /// 所有非 sudo 用户态写入 EACCES）。
     static func ensureUserDataDir(_ dir: URL? = nil) throws {
         let target = dir ?? userDataURL
+        let preExisting = FileManager.default.fileExists(atPath: target.path)
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-        RealUser.chownToRealUser(target)
+        // 149 轮（lane2 P1）：递归 chown 收域——saveStore 把显式 --keys 路径
+        // 的父目录传进来（DbKeys.saveStore），sudo 下 `--keys /tmp/x.json`
+        // 曾把整棵 /tmp chown 给用户（~/db.json → 整个家目录；命令行符号
+        // 链接默认跟随，/tmp → /private/tmp）。只碰两类目录：① 本次新建
+        // （我们造的链，归还安全）；② userData 规范位子树内的既有目录
+        // （142/148 卫生语义）。域外既有目录不动（所有权是文件系统既有
+        // 事实，工具无权改写）。
+        if !preExisting || target.standardizedFileURL.path.hasPrefix(userDataURL.path) {
+            RealUser.chownToRealUser(target)
+        }
     }
 
     /// sudo-cwd 拒载的纯判定（144 轮抽出门便测）：仅当「未显式指定 + root +

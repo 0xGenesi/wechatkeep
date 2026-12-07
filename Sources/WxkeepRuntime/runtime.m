@@ -834,7 +834,13 @@ static void load_hooks_from(NSDictionary *cfg) {
         bootlog_line("ext-hooks: 表超 128 行上限——尾部行被丢弃（恰为最新构建）；"
                      "升级 wxkeep 后重跑 runtime install 刷新表");
     }
-    if (n > 0) g_ext_hook_count = n;
+    // 149 轮（lane4 P3）：无条件赋值，对齐头注合同「无合法行则保持 0（回落
+    // 内置表）」。旧 `if (n > 0)` 对构造器路径（count 恒 0）无害；预武装
+    // 热重载路径（maybe_reload_config 的 !g_arm_done 分支）下旧表 N 行在场
+    // 而新配置全部行被解析门拒（CLI 降级/schema 漂移）时 count 保持 N——
+    // 槽 [0]=最后一次失败解析的清零行、[N..旧N) 为上一代表残留：「数据权
+    // 威」的修正被旧表残留行静默覆盖（同 UUID 同偏移仍会武装）且零信号。
+    g_ext_hook_count = n;
 }
 
 /// 镜像与地址表的匹配入口：外部表在场则只查外部表（数据权威），

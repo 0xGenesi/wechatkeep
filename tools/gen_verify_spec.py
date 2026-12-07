@@ -55,6 +55,7 @@ def main():
     # 两遍独立扫描（对同一 Cs 对象嵌套 disasm 会互相干扰迭代状态）
     insns = list(md.disasm(fn, site))
 
+    unknown_stubs = 0   # 149 轮：超语义周期的桩计数（stderr 告警，不入 spec）
     for insn in insns:
         if insn.mnemonic == 'call' and insn.operands and insn.operands[0].type == X86_OP_IMM:
             tgt = insn.operands[0].imm
@@ -63,7 +64,16 @@ def main():
             if d[toff] == 0xFF and d[toff+1] == 0x25:   # PLT 桩
                 key = format(tgt, 'X')
                 if key not in stubs:
-                    stubs[key] = semantic_cycle[len(stubs)] if len(stubs) < len(semantic_cycle) else f"fn{len(stubs)}"
+                    # 149 轮（lane3 P3）：fn{n} 形 worker 不认（只 memcmp/
+                    # strlen，其余 exit 4 = 整场 verify 永久跳过）——显式
+                    # 告警 + 不产出，派生失败可见而非装绿。
+                    if len(stubs) < len(semantic_cycle):
+                        stubs[key] = semantic_cycle[len(stubs)]
+                    else:
+                        print(f"⚠ 函数含第 {len(stubs)+1} 个桩 0x{tgt:X}——超出 "
+                              f"strlen/memcmp 语义周期（worker 无法重定向，该 spec "
+                              f"不可用）；请人工确认语义后手编 spec", file=sys.stderr)
+                        unknown_stubs += 1
 
     for i, insn in enumerate(insns[:-1]):
         # 懒初始化: movabs rax, imm64 紧跟 mov qword [rip+X], rax → X 是字符串槽起点
@@ -82,6 +92,9 @@ def main():
     if args.variant:
         spec = {"builds": [args.variant], **spec}
     print(json.dumps(spec, indent=2))
+    if unknown_stubs:
+        print(f"⚠ {unknown_stubs} 个未知桩未入 spec——stubs 不完整，行为验证 "
+              f"结论无效，勿入库", file=sys.stderr)
 
 if __name__ == '__main__':
     main()

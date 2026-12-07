@@ -88,7 +88,10 @@ jobs:
           clang -c -arch arm64 -fobjc-arc -isysroot "$SDK" -I Sources/WxkeepRuntime/include Sources/WxkeepRuntime/runtime.m -o /tmp/rm-arm64.o
           clang -c -arch x86_64 -fobjc-arc -isysroot "$SDK" -I Sources/WxkeepRuntime/include Sources/WxkeepRuntime/runtime.m -o /tmp/rm-x64.o
       - name: Test
-        run: swift test
+        # 149 轮 lane4 复核（Q-06 同型收口）：进程级全局缝（_userDataURLOverride
+        # 等）跨 Suite 并行互踩的假红已在本地 make test 用 --no-parallel 收口
+        #（146 P1-10），CI 两腿此前仍裸跑并行——同根因的 CI 假红窗口在此关死。
+        run: swift test --no-parallel
       - name: Ensure Rosetta (defensive; macos-15 images usually preinstall it)
         if: matrix.full == '1'
         run: /usr/sbin/softwareupdate --install-rosetta --agree-to-license || true
@@ -98,7 +101,7 @@ jobs:
         # PLT/GOT 重定向、x64 SSO 探针）零覆盖，问题只能在用户 Intel 机上炸
         # 出来（269631 SIGSEGV 实测链）。Rosetta 下 worker 照常执行映射代码，
         # VerifierTests 的 x64 集成测试在这里跑的就是真 x64 worker 路径。
-        run: arch -x86_64 swift test
+        run: arch -x86_64 swift test --no-parallel
       - name: Release build (universal smoke)
         if: matrix.full == '1'
         run: swift build -c release

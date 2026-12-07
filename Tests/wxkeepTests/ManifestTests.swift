@@ -146,6 +146,76 @@ final class ManifestTests {
         #expect(s == #"{"files":{"a":"1","b":"2"},"generated_at":"T","min_cli":"0.2.20","schema":1}"#)
     }
 
+    /// 149 轮（lane2 P1 回归锁）：带斜杠清单键的 canonical 与 Python
+    /// json.dumps 逐字节对齐——148 D-6 首版把 `\/` 归一写成 `continue`，
+    /// 斜杠字节被整个吞掉（{"a":"x/y"} → {"a":"xy"}），带斜杠键恒 invalid
+    /// 且 "x/y"/"xy" canonical 碰撞。修后语义 = 只剥反斜杠、保留斜杠。
+    @Test func canonicalDataKeepsSlashBytes() throws {
+        let m = Manifest.LoadedManifest(schema: 1, generatedAt: "T",
+                                        files: ["dir/data.json": "abc"])
+        let s = String(data: Manifest.canonicalData(m)!, encoding: .utf8)!
+        // Python 侧（sign_manifest.py 同款）：
+        //   json.dumps({"schema":1,"generated_at":"T",
+        //               "files":{"dir/data.json":"abc"}}, sort_keys, compact)
+        #expect(s == #"{"files":{"dir/data.json":"abc"},"generated_at":"T","schema":1}"#)
+        // 碰撞面：不同字符串不得归一到同一 canonical 投影
+        let m2 = Manifest.LoadedManifest(schema: 1, generatedAt: "T",
+                                         files: ["dirdata.json": "abc"])
+        #expect(String(data: Manifest.canonicalData(m2)!, encoding: .utf8)! != s)
+    }
+
+    /// 149 轮（lane2 P2 回归锁）：两级签名复核——签名只盖 **base 投影**
+    ///（0.2.19 CLI 的 canonical 形态）而清单带可选键（min_cli）时，现役
+    /// 投影验签失败回退 base 过 = verified（真实清单 + 本 CLI 未知的可选
+    /// 键），不再报「被改动」。结构键（files 哈希）篡改在 base 签名下仍必
+    /// invalid——base 复核不放松任何完整性约束。
+    @Test func baseCanonicalFallbackForFutureOptionalKeys() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wxkeep-manifest-base-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try #"[]"#.write(to: dir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+        try "{}".write(to: dir.appendingPathComponent("signatures.json"), atomically: true, encoding: .utf8)
+        let key = Curve25519.Signing.PrivateKey()
+        let files = ["config.json": try Manifest.sha256(fileURL: dir.appendingPathComponent("config.json")),
+                     "signatures.json": try Manifest.sha256(fileURL: dir.appendingPathComponent("signatures.json"))]
+        let manifest = Manifest.LoadedManifest(schema: 1, generatedAt: "2026-12-07T00:00:00Z",
+                                               files: files, minCli: "0.2.21")
+        // 签名端只算 base 投影（模拟「CLI 早于可选键」的签名形态）
+        let sig = try key.signature(for: Manifest.baseCanonicalData(manifest)!)
+        let obj: [String: Any] = ["schema": 1, "generated_at": "2026-12-07T00:00:00Z",
+                                  "files": files, "min_cli": "0.2.21"]
+        let json = String(data: try JSONSerialization.data(withJSONObject: obj), encoding: .utf8)!
+        try json.write(to: dir.appendingPathComponent("manifest.json"), atomically: true, encoding: .utf8)
+        try sig.base64EncodedString().write(to: dir.appendingPathComponent("manifest.sig"), atomically: true, encoding: .utf8)
+        let pubB64 = key.publicKey.rawRepresentation.base64EncodedString()
+        #expect(Manifest.verify(directory: dir, publicKeyB64: pubB64) == .verified)
+        if case .verified(let collected) = Manifest.verifyCollecting(directory: dir, publicKeyB64: pubB64) {
+            #expect(collected["config.json"] != nil)
+        } else {
+            Issue.record("base 签名 + 可选键清单应为 verified")
+        }
+        // 篡改受保护文件 → 哈希门照常 invalid
+        try #"TAMPERED"#.write(to: dir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+        if case .invalid = Manifest.verify(directory: dir, publicKeyB64: pubB64) { #expect(Bool(true)) }
+        else { Issue.record("篡改文件在 base 签名下必须 invalid") }
+    }
+
+    /// 149 轮（lane2 P3）：内嵌公钥与仓库 keys/release.pub 一致性锁——
+    /// 轮换（KEY-ROTATION.md）是两处手工改，只改一处时独立验签器（读文件）
+    /// 与出厂 CLI（读内嵌常量）对同一清单给出相反判定（一个 ✓ 一个 ✗），
+    /// 供应链排障方向被带偏。
+    @Test func embeddedPublicKeyMatchesRepoFile() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()   // Tests/wxkeepTests
+            .deletingLastPathComponent()   // Tests
+            .deletingLastPathComponent()   // repo root
+        let repoPub = try String(contentsOf: repoRoot.appendingPathComponent("keys/release.pub"),
+                                 encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        #expect(repoPub == Manifest.releasePublicKeyB64,
+                "keys/release.pub 与内嵌 releasePublicKeyB64 漂移——轮换须两处同改（KEY-ROTATION.md）")
+    }
+
     /// 146 安装面：min_cli 落后提示（versionLess 点分数字比较 + notice 文案）。
     @Test func minCliNoticeAndVersionLess() throws {
         #expect(!Manifest.versionLess("0.2.20", "0.2.20"))

@@ -425,10 +425,21 @@ enum Engine {
             // 141 轮 P3：`revoke` 别名触发的插入 token（revoke-keeptip）不进
             // unmatched——keeptip-only 目录上 `--only revoke` 恰好全量命中，
             // 原先必报一条假「未命中」。
-            let aliasInserted = only == ["revoke"]
-                && versionEntry.targets.contains(where: { $0.identifier == "revoke-keeptip" })
+            // 149 轮（lane1 复核）：豁免面从「only 恰为 ["revoke"] 单 token」
+            // 泛化为「别名 token 本身 + 其映射目标在目录中在场」——146 轮加的
+            // `keeptip` 别名（revoke-keeptip 的简称）此前漏豁免：`--only
+            // keeptip` 全量命中却报「部分未命中: keeptip——已命中的子集继续
+            // 执行」自相矛盾警告（实测复现）；多 token 形态（--only
+            // revoke,update / keeptip,update）同样中招。
+            let aliasTokens: [(alias: String, mapped: String)] = [
+                ("revoke", effVariant == "keeptip" ? "revoke-keeptip" : "revoke"),
+                ("keeptip", "revoke-keeptip"),
+            ]
+            let aliasExempt = Set(aliasTokens.filter { (_, mapped) in
+                versionEntry.targets.contains { $0.identifier == mapped }
+            }.map(\.alias))
             let unmatched = effective.filter { id in
-                !(aliasInserted && id == "revoke-keeptip")
+                !aliasExempt.contains(id)
                     && !versionEntry.targets.contains(where: { $0.identifier == id })
             }
             selected = selected.filter { effective.contains($0.identifier) }

@@ -225,7 +225,7 @@ extension DoctorTests {
     /// 执行切片选择三支（124 轮 Rosetta 盲区收口）：本机在场只看本机 /
     /// 仅他切片回退他切片（3.x x64-only 经 Rosetta 实况）/ 空不参与。
     /// 关键回归：x64-only 目标在 arm64 主机此前被静默跳过 = 判定面空。
-    @Test func executingSliceSelectionThreeBranches() {
+    @Test func executingSliceSelectionFourBranches() {
         func ins(_ arch: String, _ state: Patcher.Inspection.State)
             -> Patcher.Inspection {
             Patcher.Inspection(arch: .init(rawValue: arch)!, va: 0x1000,
@@ -233,12 +233,14 @@ extension DoctorTests {
         }
         // ① 本机在场：只看本机（arm64 切片 pristine 不被 x64 patched 拉成 mixed）
         let a = Doctor.executingSliceStates(
-            [ins("arm64", .pristine), ins("x86_64", .patched)], nativeArch: "arm64")
+            [ins("arm64", .pristine), ins("x86_64", .patched)], nativeArch: "arm64",
+            binaryHasNative: true)
         #expect(a.states == [Patcher.Inspection.State.pristine])
         #expect(a.viaRosetta == false)
         // ② 仅他切片（arm64 主机 × x64-only 3.x 构建）：回退 + 标注 Rosetta
         let b = Doctor.executingSliceStates(
-            [ins("x86_64", .patched), ins("x86_64", .patched)], nativeArch: "arm64")
+            [ins("x86_64", .patched), ins("x86_64", .patched)], nativeArch: "arm64",
+            binaryHasNative: false)
         #expect(b.states == [.patched, .patched] as [Patcher.Inspection.State])
         #expect(b.viaRosetta == true)
         // ③ 空：不参与（既有语义）
@@ -247,9 +249,29 @@ extension DoctorTests {
         #expect(c.viaRosetta == false)
         // 反向（x64 主机 × arm64-only 构建——Intel Mac 装 universal 剥片件，罕见同门）
         let e = Doctor.executingSliceStates(
-            [ins("arm64", .patched)], nativeArch: "x86_64")
+            [ins("arm64", .patched)], nativeArch: "x86_64", binaryHasNative: false)
         #expect(e.states == [Patcher.Inspection.State.patched])
         #expect(e.viaRosetta == true)
+        // 149 轮 lane1 P1：二进制有本机切片而该 target 无本机条目（fat 构建
+        // 的 x64-only target + arm64 机）——不参与判定（旧行为把从不执行的
+        // x64 切片状态盖章成本机判定 + 假 Rosetta verdict；270152 revoke 仅
+        // x64 形态下曾产出假 protected）
+        let f = Doctor.executingSliceStates(
+            [ins("x86_64", .patched)], nativeArch: "arm64", binaryHasNative: true)
+        #expect(f.states.isEmpty)
+        #expect(f.viaRosetta == false)
+        // binaryHasNativeSlice：真 thin x64 件对 arm64 主机 = false；读失败
+        // 保守 true（fixture 不存在走保守分支）
+        let thin = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wxkeep-doctor-thin-x64-\(UUID().uuidString)")
+        let hdr = MachOFixture.thin(cputype: 0x01000007)
+        try! hdr.write(to: thin)
+        defer { try? FileManager.default.removeItem(at: thin) }
+        #expect(Doctor.binaryHasNativeSlice(thin, nativeArch: "x86_64") == true)
+        #expect(Doctor.binaryHasNativeSlice(thin, nativeArch: "arm64") == false)
+        #expect(Doctor.binaryHasNativeSlice(
+            URL(fileURLWithPath: "/nonexistent/\(UUID().uuidString)"), nativeArch: "arm64")
+            == true, "读失败保守 true")
     }
 }
 

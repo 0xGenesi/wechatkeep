@@ -29,7 +29,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SENTINEL = os.path.join(ROOT, "var", ".mutation-in-flight.json")
 TM = "/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib"
-TEST_CMD = ["swift", "test", "--disable-sandbox",
+# 149 轮 lane4 复核（Q-06 同型）：--no-parallel 与 make test/ci.yml 同窗收口
+# ——并行假红会把无关变异记成 KILLED（杀灭率虚高、真存活者被掩盖）。
+TEST_CMD = ["swift", "test", "--no-parallel", "--disable-sandbox",
             "-Xswiftc", "-load-plugin-library", "-Xswiftc", TM]
 
 # (id, 文件, 原文, 变异, 说明)
@@ -97,32 +99,29 @@ MUTATIONS = [
      "        guard removedAny else {",
      "        guard false else {",
      "LC 未找到也报成功（remove 假成功=删 dylib 必崩）"),
-    # M14 于 141 轮重锚：消费路径（Signatures/Config/UpdateData）已改道
-    # verifyCollecting（TOCTOU 收口）——变异钉消费路径侧的签名门；verify()
-    # 侧（manifest 命令面）由 M27 同款钉住。多行锚含 sigData 上下文消歧义。
+    # M14 于 141 轮重锚（消费路径）、149 轮再锚：签名门升级为两级复核
+    #（现役投影 → base 投影回退）——变异钉 `signatureOK` 判定整体失效
+    #（true 恒真 = 两级门同关）。verify() 侧（manifest 命令面）由 M27
+    # 同款钉住；两函数检查块同形，尾行（collected / protectedFiles）消歧义。
     ("M14", "Sources/wxkeep/Manifest.swift",
-     "              let sigData = try? Data(contentsOf: sigURL),\n"
-     "              let sigB64 = String(data: sigData, encoding: .utf8)?\n"
-     "                  .trimmingCharacters(in: .whitespacesAndNewlines),\n"
-     "              let signature = Data(base64Encoded: sigB64),\n"
-     "              let pubRaw = Data(base64Encoded: publicKeyB64),\n"
-     "              let pubKey = try? Curve25519.Signing.PublicKey(rawRepresentation: pubRaw),\n"
-     "              let canonical = canonicalData(manifest)\n"
-     "        else {\n"
-     "            return .invalid(\"manifest 格式/签名不可读\")\n"
+     "        let canonical = canonicalData(manifest)\n"
+     "        let signatureOK = canonical != nil && pubKey.isValidSignature(signature, for: canonical!)\n"
+     "        if !signatureOK {\n"
+     "            guard let base = baseCanonicalData(manifest),\n"
+     "                  pubKey.isValidSignature(signature, for: base) else {\n"
+     "                return .invalid(\"签名校验失败（清单被改动或密钥不符）\")\n"
+     "            }\n"
      "        }\n"
-     "        guard pubKey.isValidSignature(signature, for: canonical) else {",
-     "              let sigData = try? Data(contentsOf: sigURL),\n"
-     "              let sigB64 = String(data: sigData, encoding: .utf8)?\n"
-     "                  .trimmingCharacters(in: .whitespacesAndNewlines),\n"
-     "              let signature = Data(base64Encoded: sigB64),\n"
-     "              let pubRaw = Data(base64Encoded: publicKeyB64),\n"
-     "              let pubKey = try? Curve25519.Signing.PublicKey(rawRepresentation: pubRaw),\n"
-     "              let canonical = canonicalData(manifest)\n"
-     "        else {\n"
-     "            return .invalid(\"manifest 格式/签名不可读\")\n"
+     "        var collected: [String: Data] = [",
+     "        let canonical = canonicalData(manifest)\n"
+     "        let signatureOK = true\n"
+     "        if !signatureOK {\n"
+     "            guard let base = baseCanonicalData(manifest),\n"
+     "                  pubKey.isValidSignature(signature, for: base) else {\n"
+     "                return .invalid(\"签名校验失败（清单被改动或密钥不符）\")\n"
+     "            }\n"
      "        }\n"
-     "        guard true || pubKey.isValidSignature(signature, for: canonical) else {",
+     "        var collected: [String: Data] = [",
      "Ed25519 签名校验失效·消费路径 verifyCollecting（供应链门洞开）"),
     ("M15", "Sources/wxkeep/WeChatApp.swift",
      '            if metachars.contains(ch) { out.append("\\\\") }',
@@ -190,27 +189,26 @@ MUTATIONS = [
     # —— 141 轮新门（SOP：新增安全防线补变异行）——
     # M27：verify() 侧的签名门（manifest 命令面；与 M14 同门不同调用点——
     # 141 轮 TOCTOU 改道后 verifyCollecting 成主路，verify() 侧须独立钉）。
+    # 149 轮随两级复核重锚（见 M14 注；尾行 protectedFiles 消歧义）。
     ("M27", "Sources/wxkeep/Manifest.swift",
-     "              let sigB64 = (try? String(contentsOf: sigURL, encoding: .utf8))?\n"
-     "                  .trimmingCharacters(in: .whitespacesAndNewlines),\n"
-     "              let signature = Data(base64Encoded: sigB64),\n"
-     "              let pubRaw = Data(base64Encoded: publicKeyB64),\n"
-     "              let pubKey = try? Curve25519.Signing.PublicKey(rawRepresentation: pubRaw),\n"
-     "              let canonical = canonicalData(manifest)\n"
-     "        else {\n"
-     "            return .invalid(\"manifest 格式/签名不可读\")\n"
+     "        let canonical = canonicalData(manifest)\n"
+     "        let signatureOK = canonical != nil && pubKey.isValidSignature(signature, for: canonical!)\n"
+     "        if !signatureOK {\n"
+     "            guard let base = baseCanonicalData(manifest),\n"
+     "                  pubKey.isValidSignature(signature, for: base) else {\n"
+     "                return .invalid(\"签名校验失败（清单被改动或密钥不符）\")\n"
+     "            }\n"
      "        }\n"
-     "        guard pubKey.isValidSignature(signature, for: canonical) else {",
-     "              let sigB64 = (try? String(contentsOf: sigURL, encoding: .utf8))?\n"
-     "                  .trimmingCharacters(in: .whitespacesAndNewlines),\n"
-     "              let signature = Data(base64Encoded: sigB64),\n"
-     "              let pubRaw = Data(base64Encoded: publicKeyB64),\n"
-     "              let pubKey = try? Curve25519.Signing.PublicKey(rawRepresentation: pubRaw),\n"
-     "              let canonical = canonicalData(manifest)\n"
-     "        else {\n"
-     "            return .invalid(\"manifest 格式/签名不可读\")\n"
+     "        for rel in protectedFiles {",
+     "        let canonical = canonicalData(manifest)\n"
+     "        let signatureOK = true\n"
+     "        if !signatureOK {\n"
+     "            guard let base = baseCanonicalData(manifest),\n"
+     "                  pubKey.isValidSignature(signature, for: base) else {\n"
+     "                return .invalid(\"签名校验失败（清单被改动或密钥不符）\")\n"
+     "            }\n"
      "        }\n"
-     "        guard true || pubKey.isValidSignature(signature, for: canonical) else {",
+     "        for rel in protectedFiles {",
      "Ed25519 签名校验失效·manifest 命令面 verify()（wxkeep manifest 对篡改数据报 ✓）"),
     # —— 142 轮新门（SOP：新增安全防线补变异行）——
     # M28：配置写锁 O_EXCL 摘除（141 版 createFile-非-O_EXCL 的 P0 复活面

@@ -177,7 +177,8 @@ struct Patcher {
         }
         defer { try? handle.close() }
 
-        let plans = try buildPlans(handle: handle, entries: resolveRecipes(entries, binary: binary),
+        let plans = try buildPlans(handle: handle,
+                                   entries: resolveRecipes(entries, binary: binary, identifier: identifier),
                                    identifier: identifier)
 
         // Phase 1 — read & verify everything before the first write.
@@ -244,7 +245,8 @@ struct Patcher {
         let handle = try FileHandle(forReadingFrom: binary)
         defer { try? handle.close() }
 
-        let plans = try buildPlans(handle: handle, entries: try resolveRecipes(entries, binary: binary),
+        let plans = try buildPlans(handle: handle,
+                                   entries: try resolveRecipes(entries, binary: binary, identifier: identifier),
                                    identifier: identifier)
         return try plans.map { plan in
             let siteLen = max(plan.asm.count, plan.expected?.map(\.byteCount).max() ?? 0)

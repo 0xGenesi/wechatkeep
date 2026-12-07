@@ -120,20 +120,37 @@ def main():
     ap.add_argument('--root', default='.', help='仓库根目录')
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--min-cli', default=None, metavar='VER',
-                    help='清单声明随包数据要求的最低 CLI 版本（146 安装面；'
-                         '旧 CLI 装新数据时 Config.load 出升级提示而非裸字段错误）')
+                    help='清单 min_cli（缺省从 WxkeepCLI.swift SSOT 提取，'
+                         '提取失败硬失败——147 续④剥键事故同门）')
     args = ap.parse_args()
 
     root = os.path.abspath(args.root)
+
+    # 149 轮（lane2 P3，148 只修了 openssl 孪生——双实现行为分叉收口）：
+    # 本工具不带 --min-cli 裸跑会静默剥掉清单 min_cli 键（幂等门跳过后照
+    # 落盘，stderr 零提示）——147 续④ bot 事故的本地复刻门。缺省走 CI
+    # 同款 SSOT 提取（WxkeepVersion.current），失败即退出不裸签。
+    min_cli = args.min_cli
+    if min_cli is None:
+        swift = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'Sources', 'wxkeep', 'WxkeepCLI.swift')
+        try:
+            src = open(swift).read()
+        except OSError:
+            sys.exit(f'无法读取 {swift}（min_cli SSOT 提取失败）——用 --min-cli 显式指定')
+        m = re.search(r'static let current = "([0-9][0-9.]*)"', src)
+        if not m:
+            sys.exit('无法从 WxkeepCLI.swift 提取版本号（min_cli SSOT）——用 --min-cli 显式指定')
+        min_cli = m.group(1)
+    if not re.fullmatch(r'[0-9]+(\.[0-9]+)*', min_cli):
+        sys.exit(f'--min-cli 须为点分数字版本形（如 0.2.20），得到: {min_cli}')
+
     files = {}
     for rel in PROTECTED:
         p = os.path.join(root, rel)
         if not os.path.isfile(p):
             sys.exit(f'缺少受保护文件: {rel}')
         files[rel] = sha256_file(p)
-
-    if args.min_cli is not None and not re.fullmatch(r'[0-9]+(\.[0-9]+)*', args.min_cli):
-        sys.exit(f'--min-cli 须为点分数字版本形（如 0.2.20），得到: {args.min_cli}')
 
     manifest = {
         'schema': 1,
@@ -142,8 +159,7 @@ def main():
     }
     # 146 安装面：min_cli 进清单（可选键，旧 CLI 解码缺省 nil——向后兼容）。
     # 与 Swift LoadedManifest.minCli / tools 侧 canonical 三方对齐。
-    if args.min_cli is not None:
-        manifest['min_cli'] = args.min_cli
+    manifest['min_cli'] = min_cli
     canonical = canonical_bytes(manifest)
 
     try:

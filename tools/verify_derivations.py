@@ -103,6 +103,17 @@ def known_hooks(path):
         r'HookRow\(build: "(\d+)", uuid: "([0-9a-f\-]+)",\s*'
         r'arch: "(arm64|x86_64)", hook_off: "(0x[0-9a-f]+)", msg_arg: \d+, '
         r'xml_sso_off: (\d+),\s*expected: "([0-9A-F]+)"', src)
+    # 149 轮（lane3 P3）：正则与 RuntimeConfig.swift 源码形态强耦合——字段
+    # 重排/引号形态微调会让 findall 静默 0 命中 → hooks=[] → hook 检查整域
+    # 从结果清单消失 → 「N/N PASS」在缩水清单上假绿（148 修的 gs=None 同
+    # 族、本输入面无守卫）。对账门：**字符串字面形** HookRow(build: " 计数
+    # 与解析数恒等（:1031 的动态构造 `HookRow(build: (row[…` 不带引号，
+    # 天然排除），漂移即硬失败。
+    literal = len(re.findall(r'HookRow\(build: "', src))
+    if literal != len(rows):
+        sys.exit(f'known_hooks 解析不完整：源码 {literal} 个数据行字面，'
+                 f'正则仅命中 {len(rows)}——RuntimeConfig.swift 形态漂移，'
+                 '请同步本正则（hooks 域检查已中止，宁假红不假绿）')
     return [dict(build=b, uuid=u, arch=a, hook_off=h, sso=int(o), expected=e)
             for b, u, a, h, o, e in rows]
 
@@ -321,8 +332,12 @@ def main():
     for h in hooks:
         if h['arch'] == 'x86_64' and gs:
             pe = guard_parse_entry(fat, format(gs, 'x'))
-            check(f"hook parse x86_64", format(pe, 'x') if pe else None,
-                  format(int(h['hook_off'], 16), 'x'))
+            # 149 轮 lane4 复核（P3）：check(name, catalog_val, derived) 的
+            # 形参序——catalog=knownHooks 登记值、derived=本机新派生值。两处
+            # 实参此前对调（等值判定不受影响），FAIL 行会把新派生值标成
+            # catalog、登记值标成 derived，day-0 排障会「修」错一侧。
+            check(f"hook parse x86_64", format(int(h['hook_off'], 16), 'x'),
+                  format(pe, 'x') if pe else None)
         elif h['arch'] == 'arm64':
             g = next((int(e['addr'], 16) for t in cfg_for_build['targets']
                       if t['identifier'] == 'revoke'
@@ -330,8 +345,8 @@ def main():
             d = machutil.load_slice(x64thin.replace('_x64', '_arm64'), machutil.CPU_ARM64)
             funcs = machutil.function_starts(d)
             pe = max((f for f in funcs if f <= g), default=None) if g else None
-            check(f"hook parse arm64", format(pe, 'x') if pe else None,
-                  format(int(h['hook_off'], 16), 'x'))
+            check(f"hook parse arm64", format(int(h['hook_off'], 16), 'x'),
+                  format(pe, 'x') if pe else None)
 
     # thin-only 工件策略：合成的临时 fat 用完即删（18 构建全留会 +6GB）
     if fat_synthesized and os.path.exists(fat):

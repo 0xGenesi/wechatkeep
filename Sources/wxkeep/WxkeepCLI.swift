@@ -323,6 +323,13 @@ extension Wxkeep {
                     }
                 }
             }
+            if !dryRun && noResign && summary.wroteAnything {
+                // 149 轮（lane1 P3）：--no-resign 静默跳过整个附带偏好块——
+                // README/报错文案一直承诺「随 patch 附带」，无提示的跳过 =
+                // 用户以为偏好层已写（148 轮 C-09 同族的另一半）。
+                print("ℹ︎ --no-resign：重签已跳过（bundle 处于启动必崩态，仅供调试）——")
+                print("  附带的 update-guard/privacy-guard 偏好写入也随之跳过，需要时单独跑")
+            }
             if !dryRun && summary.wroteAnything {
                 #if arch(arm64)
                 let host = "arm64"
@@ -380,7 +387,7 @@ extension Wxkeep {
     /// 独立成函数（136 轮评审 P3）：成功路径与重签失败路径共用——字节已落盘
     /// 时账目必须在场是同一不变量，两处各写一份必漂移。
     static func writeAuditLedger(summary: Engine.RunSummary, build: String,
-                                 variant: String, app: String) {
+                                 variant: String?, app: String) {
         let pendingAudit = PatchAudit.pending()
         if pendingAudit.exists && pendingAudit.record == nil { return }   // 坏账不覆盖
         let merged = PatchAudit.mergedRecord(
@@ -528,8 +535,11 @@ extension Wxkeep {
                 // stale、复算 FAIL（把成功一半的还原误诊为异常写入）。与
                 // patch 失败路径（135 P1）对称：summary 快照随错误对象落账。
                 if !dryRun, let partial = error as? Engine.PartialWriteFailure {
+                    // 149 轮（146 P3 登记落地）：restore 无变体——落账 nil 而非
+                    // 空串（Record.variant 本就是 Optional；"" 会被对账面读成
+                    // 哑值变体，与 patch 记录的 "silent"/"keeptip" 域混淆）。
                     Wxkeep.writeAuditLedger(summary: partial.summary, build: build,
-                                            variant: "", app: options.app.path)
+                                            variant: nil, app: options.app.path)
                 }
                 throw error
             }
@@ -728,6 +738,19 @@ extension Wxkeep {
         @Argument(help: "同 --action：status / on / off（省掉 --action 的简写）")
         var actionPositional: Action?
 
+        /// 偏好域属主守卫（149 轮 lane1 P3）：com.tencent.xinWeChat 域属
+        /// **主微信**——--app 指向克隆体时只查克隆会漏掉运行中的主微信
+        ///（cfprefd 照旧丢弃写入 →「确认微信已退出后重试」死循环处方）。
+        /// 守卫扩面：--app 自身 + 同目录主微信（clone create 与本体同目录）。
+        static func preferenceOwnerRunning(_ app: URL) -> URL? {
+            var owners = [app]
+            let siblingMain = app.deletingLastPathComponent().appendingPathComponent("WeChat.app")
+            if siblingMain != app { owners.append(siblingMain) }
+            return owners.first {
+                FileManager.default.fileExists(atPath: $0.path) && WeChatApp.isRunning(app: $0)
+            }
+        }
+
         mutating func run() throws {
             let action = try Wxkeep.resolveAction(
                 flag: action, positional: actionPositional, default: .off)
@@ -753,10 +776,13 @@ extension Wxkeep {
                 }
             case .off:
                 // cfprefd 把运行中沙盒 app 的域交给其 agent，外部写入会被丢弃
-                if WeChatApp.isRunning(app: options.app) {
+                if let owner = Self.preferenceOwnerRunning(options.app) {
                     throw ValidationError(
-                        "WeChat 正在运行，偏好写入会被系统丢弃。请先退出微信（⌘Q）再执行，\n"
-                        + "或使用 `wxkeep patch` —— 打补丁流程要求微信退出，会自动附带更新防护。")
+                        owner == options.app
+                        ? "WeChat 正在运行，偏好写入会被系统丢弃。请先退出微信（⌘Q）再执行，\n"
+                          + "或使用 `wxkeep patch` —— 打补丁流程要求微信退出，会自动附带更新防护。"
+                        : "主微信正在运行（\(owner.path)）——偏好域 com.tencent.xinWeChat 属主微信，\n"
+                          + "写入会被系统丢弃。请先退出主微信（⌘Q）再执行。")
                 }
                 let ok = UpdateGuard.disable()
                 print(UpdateGuard.render(UpdateGuard.read()))
@@ -780,9 +806,13 @@ extension Wxkeep {
             case .on:
                 // 108 轮修：与 .off 同款运行守卫——微信运行中写入被 cfprefd
                 // 丢弃，且旧版方向盲的成败判定会把丢弃报成成功。
-                if WeChatApp.isRunning(app: options.app) {
+                // 149 轮：守卫扩面到偏好域属主（主微信，见 preferenceOwnerRunning）。
+                if let owner = Self.preferenceOwnerRunning(options.app) {
                     throw ValidationError(
-                        "WeChat 正在运行，偏好写入会被系统丢弃。请先退出微信（⌘Q）再执行。")
+                        owner == options.app
+                        ? "WeChat 正在运行，偏好写入会被系统丢弃。请先退出微信（⌘Q）再执行。"
+                        : "主微信正在运行（\(owner.path)）——偏好域 com.tencent.xinWeChat 属主微信，\n"
+                          + "写入会被系统丢弃。请先退出主微信（⌘Q）再执行。")
                 }
                 let ok = UpdateGuard.enable()   // enable 内部清除改回检测标记
                 print(UpdateGuard.render(UpdateGuard.read()))
@@ -1271,6 +1301,10 @@ extension Wxkeep {
                 // 下方全部证据是「最后启动的实例」的快照，remove 会一并清掉
                 // 共享 marker。多实例并跑时计数互混，如实告知而非静默混淆。
                 let clones = Clone.list(in: options.app.deletingLastPathComponent())
+                    // 149 轮（lane1 P3）：--app 指向克隆体时把克隆自身滤掉——
+                    // 此前「另有 N 个克隆」把 --app 自身计入（计数 +1 且点名
+                    // 自己）。
+                    .filter { $0.url.standardizedFileURL != options.app.standardizedFileURL }
                 if !clones.isEmpty {
                     print("⚠️ 同目录另有 \(clones.count) 个 wxkeep 克隆（\(clones.map { $0.url.lastPathComponent }.joined(separator: "、"))）")
                     print("   克隆与本体共用 App Group 容器——hook 配置共享、marker/证据计数是最后启动实例的快照；")
@@ -2303,7 +2337,7 @@ extension Wxkeep {
                 if let hooksError {
                     // 148 轮复核修正（146 P1-5 的死代码面）：内置兜底表的真实
                     // 主体是 **dylib 里的 kBuiltins**——只有 270099 x64 一行
-                    //（runtime.m:184，is_arm64=0）。CLI 的 knownHooks 是 80 行
+                    //（runtime.m:184，is_arm64=0）。CLI 的 knownHooks 是 86 行
                     // 全家族表，拿它判「内置可救」会让一切非 270099-x64 安装
                     //（所有 arm64 入口跳板路线 + 非 270099 x64 LC 路线）在
                     // hooks 写失败时走进「仍可武装」假臂：dylib 按 UUID 匹配
@@ -2565,7 +2599,17 @@ extension Wxkeep {
                     }
                     // 孤儿路径（LC 本不在场）：主程序一字节未动；跳板+空 SLOT
                     // 同样是崩态（与 runtime dylib 文件无关）——指引导人工还原
-                    // 入口字节后重试（journal 残留由 doctor 收口指路）。
+                    // 入口字节后重试。149 轮（lane1 P2）：零字节臂 journal 就地
+                    // 收口（R-3 同纪律）——此前残留 pending 会让 doctor 按
+                    // 「INTERRUPTED RUNTIME REMOVE」开「重跑 remove（幂等）」
+                    // 处方，而该态重跑在跳板还原前 100% 复现同败（预检
+                    // injectedAtStart=false 直接撞同一跳板门）= 机器处方死循环；
+                    // 真正出路（备份手工还原入口字节）只在错误文案里。
+                    if let prev = journalAtStart.record, journalAtStart.exists {
+                        PatchJournal.restore(record: prev)
+                    } else {
+                        PatchJournal.complete()
+                    }
                     print("⚠️ entry-slot 还原失败且 LC 本不在场（历史半装态）：\(error)")
                     print("   入口跳板残留 = 启动后撤回解析即崩——从备份还原 wechat.dylib 入口字节：")
                     print("   ls ~/Library/Application\\ Support/wxkeep/backups/ 或 Contents/Resources/ 下 wxkeep-bak-*")
@@ -2652,8 +2696,13 @@ extension Wxkeep {
                     print(PrivacyGuard.allGuarded ? "隐私加固：已开启" : "隐私加固：未开启")
                 }
             case .off:
-                if WeChatApp.isRunning(app: options.app) {
-                    throw ValidationError("WeChat 正在运行（偏好写入会被 cfprefd 丢弃）。退出后重试，或随 patch/update-guard 一同执行。")
+                // 149 轮：守卫扩面到偏好域属主（主微信，与 update-guard 同门）。
+                if let owner = Wxkeep.UpdateGuardCommand.preferenceOwnerRunning(options.app) {
+                    throw ValidationError(
+                        owner == options.app
+                        ? "WeChat 正在运行（偏好写入会被 cfprefd 丢弃）。退出后重试，或随 patch/update-guard 一同执行。"
+                        : "主微信正在运行（\(owner.path)）——偏好域 com.tencent.xinWeChat 属主微信，"
+                          + "写入会被 cfprefd 丢弃。退出主微信后重试。")
                 }
                 let ok = PrivacyGuard.disable()
                 print(PrivacyGuard.render(PrivacyGuard.read()))
@@ -2739,13 +2788,26 @@ extension Wxkeep {
             var targetVA: UInt64
             var binaryRelative: String?
             if hostArch == .arm64 {
-                guard let armRecipe = signatures.recipes["revoke_arm64_gen3"],
-                      let armSpec = armRecipe.verifySpec(for: build) else {
+                // 149 轮（lane3 P3）：spec 寄存约定解耦——变体命中按**数据**
+                // 扫描（任一配方的 verify_variants 含本构建即用），未命中回落
+                // gen3 legacy（270099 族）。此前硬编码 gen3 名下：未来世代把
+                // spec 挪进自己配方名下（自然做法）时，gen3 无变体会静默回落
+                // 错误家族的 legacy spec（worker 形态门兜底 exit 4，但存在窄窗）。
+                let variantHit = signatures.recipes.values
+                    .compactMap { $0.verifyVariants?.first(where: { $0.builds.contains(build) }) }
+                    .first
+                let armSpec: Verifier.VerifySpec
+                if let hit = variantHit {
+                    armSpec = Verifier.VerifySpec(stubs: hit.stubs, zeroRegions: hit.zeroRegions,
+                                                  probes: hit.probes)
+                } else if let legacy = signatures.recipes["revoke_arm64_gen3"]?.verify {
+                    armSpec = legacy
+                } else {
                     // 148 轮（P3）：spec 对该构建缺席 = 行为验证不适用（与下方
                     // 「位点形态不符」同语义）——优雅跳过，字节级 strict 证明
                     // 承担。旧路 ValidationError = exit 64 与拼错参数同码，
                     // 误导排障方向（147 CI 侧已按同口径处理无 spec 构建面）。
-                    printSpecSkip("行为验证 spec 对构建 \(build) 缺席（revoke_arm64_gen3 家族绑定）——字节级 strict verify 承担补丁证明")
+                    printSpecSkip("行为验证 spec 对构建 \(build) 缺席（arm64 家族绑定）——字节级 strict verify 承担补丁证明")
                     return
                 }
                 spec = armSpec
@@ -2942,7 +3004,8 @@ extension Wxkeep {
                 let out = FileManager.default.temporaryDirectory
                     .appendingPathComponent("wxkeep-verify-br-\(UUID().uuidString).\(host)")
                 let lipo = Shell.run("/usr/bin/lipo",
-                                     ["-thin", host, binary.path, "-output", out.path])
+                                     ["-thin", host, binary.path, "-output", out.path],
+                                     deadline: 120)
                 guard lipo.status == 0 else {
                     throw ValidationError("lipo 提取 \(host) 切片失败: \(lipo.stderr)")
                 }

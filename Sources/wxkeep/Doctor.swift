@@ -31,6 +31,11 @@ struct Doctor {
         let manifest: String?              // verified/legacy/invalid:<reason>（数据供应链）
         /// nil = 无残留；否则为未确认写入事务的摘要（kind + 起始时间）。
         var journal: String? = nil
+        /// 149 轮（lane1 P2）：journal 属**另一 app**（克隆/多 bundle 机器）
+        /// 时 true——本 app 退出码合同不计入（对健康机 exit 1 = GUI/脚本对
+        /// 无辜机器永久报警；与 foreign audit 的 ℹ︎ 信息行同哲学）。verdict
+        /// 指引行照旧展示。
+        var journalForeign: Bool = false
         /// per-site 审计账目对账（125 轮）：fresh / stale / unreadable /
         /// foreign-app；nil = 无账目（restore 后收口或从未 patch）。
         var auditState: String? = nil
@@ -73,6 +78,7 @@ struct Doctor {
             case patchStates = "patch_states"
             case manifest
             case journal
+            case journalForeign = "journal_foreign"
             case auditState = "audit_state"
             case recentCrashReports = "recent_crash_reports"
             case gatekeeperAssessment = "gatekeeper_assessment"
@@ -129,7 +135,10 @@ struct Doctor {
     /// 行（人读），不进退出码合同——脚本/GUI 无法机读这一必崩态。新增
     /// runtimeLcMixed 进合同。
     static func needsAttention(_ report: Report) -> Bool {
-        report.journal != nil
+        // 149 轮（lane1 P2）：外 app journal（journalForeign）不计——本 app
+        // 字节面健康时 exit 1 违反退出码合同（「本 app 需立即处置」），GUI/
+        // 脚本对健康机永久报警；处置指引已由 verdict 行指去对应 app。
+        (report.journal != nil && !report.journalForeign)
             || report.signatureValid == false
             || report.overall == Overall.mixed
             || report.overall == Overall.unsupportedBuild
@@ -158,22 +167,55 @@ struct Doctor {
         }
     }
 
-    /// 执行切片选择（124 轮 Rosetta 盲区收口，纯函数）。语义三支：
+    /// 执行切片选择（124 轮 Rosetta 盲区收口，纯函数）。语义四支：
     /// ① 有本机切片 → 只看本机（跨架构聚合的 mixed/unprotected 假红是
     ///    既有修复，语义不变）；
-    /// ② 无本机切片但有他切片 → 回退到他切片（3.x x64-only 构建在
+    /// ② 二进制**本身**有本机切片而该 target 无本机架构条目 → 不参与判定
+    ///    （149 轮 lane1 P1：旧逻辑落到「他切片 + viaRosetta」——fat 构建
+    ///    的单架构 target（实测 45 x64-only / 112 arm64-only target 挂在
+    ///    fat 构建上）每次 doctor 都报事实错误的「Rosetta 执行态」verdict；
+    ///    最坏组合（270152 revoke 仅 x64 + arm64 机）把从不执行的 x64 切片
+    ///    状态盖章成本机「protected」= 假防护判定。此态是目录数据缺口，
+    ///    由调用方给 no-native-entry 标签 + 定向 verdict）；
+    /// ③ 二进制无本机切片但有他切片 → 回退到他切片（3.x x64-only 构建在
     ///    Apple Silicon 上经 Rosetta 运行的实况；此前静默跳过 = 判定面空，
     ///    protected/unprotected 双向失真）；
-    /// ③ 空 → 不参与判定（既有语义）。
+    /// ④ 空 → 不参与判定（既有语义）。
     /// 强制「以 Rosetta 打开」的双切片构建不在此面（需运行进程取证，
     /// 静态不可判）——诚实边界，不猜。
     static func executingSliceStates(_ all: [Patcher.Inspection],
-                                     nativeArch: String)
+                                     nativeArch: String,
+                                     binaryHasNative: Bool = true)
         -> (states: [Patcher.Inspection.State], viaRosetta: Bool) {
         let native = all.filter { $0.arch.rawValue == nativeArch }.map(\.state)
         if !native.isEmpty { return (native, false) }
+        if binaryHasNative { return ([], false) }
         if all.isEmpty { return ([], false) }
         return (all.map(\.state), true)
+    }
+
+    /// 二进制是否含本机架构切片（fat header 直读 / thin 看 cputype）。读
+    /// 失败 = true（保守：不可读镜像的 inspect 必已失败进 unknown，不该再
+    /// 触发「数据缺口」新路径）。
+    static func binaryHasNativeSlice(_ binary: URL, nativeArch: String) -> Bool {
+        guard let native = Config.Arch(rawValue: nativeArch)?.cpuType,
+              let handle = try? FileHandle(forReadingFrom: binary)
+        else { return true }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: 8), header.count == 8 else { return true }
+        let magicBE = header.prefix(4).reduce(0) { ($0 << 8) | UInt32($1) }
+        if magicBE == 0xCAFEBABE {
+            let nfat = header.suffix(4).reduce(0) { ($0 << 8) | UInt32($1) }
+            for _ in 0..<nfat {
+                guard let arch = try? handle.read(upToCount: 20), arch.count == 20 else { return true }
+                let cputype = Int32(bitPattern: arch.prefix(4).reduce(0) { ($0 << 8) | UInt32($1) })
+                if cputype == native { return true }
+            }
+            return false
+        }
+        // thin：cputype @ 文件偏移 4（LE）
+        let cputype = header.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 4, as: Int32.self) }
+        return cputype == native
     }
 
     /// ad-hoc 重签 + restricted entitlements（application-identifier /
@@ -269,6 +311,9 @@ struct Doctor {
         let nativeArch = Doctor.nativeArch()
         var patchStates: [String: String] = [:]
         var inspectFailures: [String] = []
+        // 149 轮（lane1 P1）：target 无本机架构条目而二进制有本机切片 = 目录
+        // 数据缺口——定向 verdict（判定不再从永不执行的他切片盖章）。
+        var noNativeEntryNotes: [String] = []
         // 执行切片回退目标（124 轮 Rosetta 盲区收口）：二进制无本机切片、
         // 判定按实际执行的他架构切片走的 target 清单（verdicts 如实标注）。
         var rosettaTargets: [String] = []
@@ -279,15 +324,27 @@ struct Doctor {
                     let all = try Patcher.inspect(
                         binary: binary, entries: target.entries,
                         identifier: target.identifier)
-                    // 执行切片解析（124 轮收口）：见 executingSliceStates 注释
-                    //（语义三支；回退 = 3.x x64-only 构建 AS 上经 Rosetta 的实况）。
-                    let sel = Doctor.executingSliceStates(all, nativeArch: nativeArch)
+                    // 执行切片解析（124 轮收口 + 149 轮 fat 误判修正）：见
+                    // executingSliceStates 注释（语义四支）。
+                    let hasNative = Doctor.binaryHasNativeSlice(binary, nativeArch: nativeArch)
+                    let sel = Doctor.executingSliceStates(all, nativeArch: nativeArch,
+                                                          binaryHasNative: hasNative)
                     if sel.viaRosetta {
                         let otherArchs = Set(all.map { $0.arch.rawValue }).sorted()
                         rosettaTargets.append(
                             "\(target.identifier) 跑 \(otherArchs.joined(separator: "+")) 切片")
                     }
-                    guard !sel.states.isEmpty else { continue }
+                    guard !sel.states.isEmpty else {
+                        // 本机切片在二进制里、该 target 却无本机条目 = 数据缺口：
+                        // 如实标签（不参与 overall gating 的「已防护」面）+ 指认。
+                        if hasNative, !all.isEmpty {
+                            patchStates[target.identifier] = "no-\(nativeArch)-entry"
+                            noNativeEntryNotes.append(
+                                "⚠️ \(target.identifier) 无 \(nativeArch) 条目——本机架构不受该目标防护"
+                                + "（目录数据缺口；盘上他架构条目照写但本机不执行）")
+                        }
+                        continue
+                    }
                     patchStates[target.identifier] = aggregate(sel.states)
                 } catch {
                     // inspect 失败（读不了/权限/异常）≠「无本机切片」——静默
@@ -357,7 +414,7 @@ struct Doctor {
 
         // ---- single verdict point ----
 
-        var verdicts: [String] = inspectFailures
+        var verdicts: [String] = inspectFailures + noNativeEntryNotes
         if let cr = crashReports {
             verdicts.append("ℹ︎ 最近 7 天崩溃报告 \(cr.count) 份（CODESIGNING 击杀 "
                             + "\(cr.codesigning)）"
@@ -374,7 +431,10 @@ struct Doctor {
         var runtimeLcMixed = false
         if runtimeInjected && !runtimeDylibExists {
             runtimeLcMixed = true
-            verdicts.append("❌ LC_LOAD_DYLIB 在场但 runtime dylib 缺失 — 下次启动 dyld 必崩。修复：`\(writable ? "" : "sudo ")wxkeep runtime install` 重装，或 `\(writable ? "" : "sudo ")wxkeep runtime remove` 清掉 LC")
+            // 149 轮（lane1 P3）：首选处方必须是 remove——install 的已注入
+            // 预检在本态（LC 在场）100% 拒绝并指向 remove，照抄「install 重装」
+            // 必失败一步；「先 remove 再 install」如需重装由用户自行接续。
+            verdicts.append("❌ LC_LOAD_DYLIB 在场但 runtime dylib 缺失 — 下次启动 dyld 必崩。修复：`\(writable ? "" : "sudo ")wxkeep runtime remove` 清掉 LC（如需重装，remove 后再 `runtime install`）")
         }
         // 供应链与切片完整性观察。目录选择（108 轮修）：显式 --config 时验
         // 实际装载文件所在目录——隐式 locatedDirectory 可能指向另一份候选
@@ -488,6 +548,7 @@ struct Doctor {
         // 与错误路径的处置哲学（先归一）相悖。
         let journalPending = PatchJournal.pending()
         var journalSummary: String? = nil
+        var journalForeign = false
         if journalPending.exists {
             let gating = patchStates.filter { $0.key != "revoke-keeptip2" }
             let guidance = interruptedTxGuidance(
@@ -497,7 +558,14 @@ struct Doctor {
                 currentBuild: build == "unknown" ? nil : build)
             verdicts.append(contentsOf: guidance.verdictLines)
             journalSummary = guidance.journalSummary
-            nextCommand = guidance.nextCommand ?? nextCommand
+            journalForeign = (journalPending.record?.app != nil
+                              && journalPending.record?.app != app.path)
+            // 149 轮（lane1 P2）：外 app 事务的处置动作属于**那台 app**——
+            // 本 app 的 next_command 不被其覆盖（此前 foreign journal 的
+            // nextCommand=nil 会把本 app 既有处方抹掉 + exit 1 双重误报）。
+            if !journalForeign {
+                nextCommand = guidance.nextCommand ?? nextCommand
+            }
         }
 
         // ---- per-site 审计账目 vs 盘上字节（125 轮 V5 深度轮）----
@@ -581,6 +649,7 @@ struct Doctor {
             patchStates: patchStates,
             manifest: manifestStatus,
             journal: journalSummary,
+            journalForeign: journalForeign,
             auditState: auditState,
             recentCrashReports: crashReports,
             gatekeeperAssessment: gatekeeper,
@@ -861,6 +930,16 @@ struct Doctor {
                      + "pristine: the run likely failed BEFORE writing (permissions / TCC / wrong "
                      + "build) or died before the first byte. Fix the cause and re-run patch, "
                      + "or `\(sudo)wxkeep restore` to clear"],
+                    "patch@\(started)", "\(sudo)wxkeep patch\(variantArg)")
+        case .patch where !byteDamage && record.resigned == true:
+            // 149 轮（lane1 P3）：非 revoke 域事务（如 `--only update`）写完
+            // + 重签完、死在 complete 前——revokePatched=false 使其落入无守卫
+            // default 臂，谎报「half-applied + stale signature」并开 restore
+            // →re-patch 重处方（把已完成的 update 位点白白还原）。重签已确认
+            // = 陈旧签名面不存在，幂等重跑收口即可。
+            result = (["journal from an unfinished patch run (started \(started)) — written "
+                     + "domains look fully applied and re-signing was confirmed; the run likely "
+                     + "died before cleanup. Re-running patch (idempotent) clears the journal"],
                     "patch@\(started)", "\(sudo)wxkeep patch\(variantArg)")
         case .patch:
             result = (["⚠️ INTERRUPTED PATCH detected (started \(started)) — the process likely died "

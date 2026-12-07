@@ -34,6 +34,10 @@ enum RevokeRecovery {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH:mm:ss"
         f.timeZone = .current
+        // 149 轮（lane2 P3）：非格里高利历环境（佛历等）不锚 POSIX = 年代
+        // 错位（实测 2569…）+ 按名排序乱序。与 148 轮 DbKeys/Audit/Backup
+        // 同课同修（本文件此前两处漏网）。
+        f.locale = Locale(identifier: "en_US_POSIX")
         var out = "# 撤回原文复原报告\n\n"
         out += "- 生成：\(f.string(from: generatedAt))\n"
         out += "- 记录：\(records.count) 条 / 会话：\(Set(records.map(\.chat)).count) 个\n\n"
@@ -365,6 +369,8 @@ extension Wxkeep.DbKeysCommand {
             let stamp: String = {
                 let f = DateFormatter()
                 f.dateFormat = "yyyyMMdd-HHmmss-SSSSSS"
+                // 149 轮（lane2 P3）：同上——文件名时间戳必须历法无关。
+                f.locale = Locale(identifier: "en_US_POSIX")
                 return f.string(from: Date())
             }()
             let ext = format == .markdown ? "md" : "jsonl"
@@ -380,6 +386,14 @@ extension Wxkeep.DbKeysCommand {
             }
             try FileManager.default.createDirectory(
                 at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // 149 轮（lane2 P2，148 saveStore 同型位点）：sudo recover 的输出
+            // 目录/报告落 root 属主——真实用户读不到自己含聊天内容的复原
+            // 报告，且此后非 sudo recover 在该目录 EACCES（错误无 chown 处
+            // 方）。目录走 ensureUserDataDir（收域后 chown 语义见 149 修复），
+            // 报告文件写完归还真实用户。显式 --output 的域外目录：新建链
+            // chown 安全、既有目录不动（ensureUserDataDir 收域规则）。
+            try Config.ensureUserDataDir(outURL.deletingLastPathComponent())
+            RealUser.chownToRealUser(outURL)
             let payload: Data
             switch format {
             case .jsonl:

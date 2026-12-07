@@ -100,9 +100,25 @@ enum Manifest {
     /// 146 安装面：min_cli 键与 schema/files/generated_at 同入规范串（缺席键
     /// 双侧同缺——Python `manifest.get('min_cli')` 与 Swift if-let 同语义）。
     static func canonicalData(_ manifest: LoadedManifest) -> Data? {
+        canonicalData(manifest, includeMinCli: true)
+    }
+
+    /// base canonical（149 轮 lane2 P2）：原始三键投影（schema/files/
+    /// generated_at，无 min_cli）。签名对现役投影失败时用它复核——签名是
+    /// CI 对**全键超集**算的，base 过 = 清单真实但含本 CLI 不认识的可选键
+    /// （0.2.19 CLI 读 min_cli 清单即此态：其 canonical 恰等于 base），
+    /// 报「被改动」是假篡改指控。结构键（files 哈希/schema/generated_at）
+    /// 全在 base 内，复核不放松任何完整性约束；可选项（min_cli 等）是
+    /// 建议性元数据，逃出本签名不影响安全决策。
+    static func baseCanonicalData(_ manifest: LoadedManifest) -> Data? {
+        canonicalData(manifest, includeMinCli: false)
+    }
+
+    private static func canonicalData(_ manifest: LoadedManifest,
+                                      includeMinCli: Bool) -> Data? {
         var obj: [String: Any] = ["schema": manifest.schema, "files": manifest.files]
         if let at = manifest.generatedAt { obj["generated_at"] = at }
-        if let minCli = manifest.minCli { obj["min_cli"] = minCli }
+        if includeMinCli, let minCli = manifest.minCli { obj["min_cli"] = minCli }
         guard JSONSerialization.isValidJSONObject(obj),
               let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]) else {
             return nil
@@ -121,9 +137,19 @@ enum Manifest {
             if inString {
                 if pendingBackslash {
                     pendingBackslash = false
-                    if c == "/" { continue }          // \/ → /（对齐 Python 不转义斜杠）
-                    out.append(0x5C)                  // 其余转义保留反斜杠
-                    out.append(b)
+                    // 149 轮（lane2 P1 复核修正）：148 D-6 首版 `continue` 把
+                    // 斜杠字节本身一并吞掉——「\/ → /」的正确语义是**只剥
+                    // 反斜杠、保留斜杠**。旧写法对 {"a":"x/y"} 产出
+                    // {"a":"xy"}（Python 侧 {"a":"x/y"}）：带斜杠清单键恒
+                    // invalid（死锁未除）+ "x/y"/"xy" canonical 碰撞投影。
+                    // 148 测试全绿的原因：fixture 无斜杠，签/验共用同版
+                    // canonical 自洽——三方对照才发现。
+                    if c == "/" {
+                        out.append(b)                 // \/ → /（只剥反斜杠）
+                    } else {
+                        out.append(0x5C)              // 其余转义保留反斜杠
+                        out.append(b)
+                    }
                     continue
                 }
                 if c == "\\" { pendingBackslash = true; continue }
@@ -163,13 +189,19 @@ enum Manifest {
                   .trimmingCharacters(in: .whitespacesAndNewlines),
               let signature = Data(base64Encoded: sigB64),
               let pubRaw = Data(base64Encoded: publicKeyB64),
-              let pubKey = try? Curve25519.Signing.PublicKey(rawRepresentation: pubRaw),
-              let canonical = canonicalData(manifest)
+              let pubKey = try? Curve25519.Signing.PublicKey(rawRepresentation: pubRaw)
         else {
             return .invalid("manifest 格式/签名不可读")
         }
-        guard pubKey.isValidSignature(signature, for: canonical) else {
-            return .invalid("签名校验失败（清单被改动或密钥不符）")
+        // 两级签名复核（149 轮 lane2 P2，同 verifyCollecting）：现役投影 →
+        // base 投影回退——base 过 = 清单真实、含本 CLI 未知的可选键。
+        let canonical = canonicalData(manifest)
+        let signatureOK = canonical != nil && pubKey.isValidSignature(signature, for: canonical!)
+        if !signatureOK {
+            guard let base = baseCanonicalData(manifest),
+                  pubKey.isValidSignature(signature, for: base) else {
+                return .invalid("签名校验失败（清单被改动或密钥不符）")
+            }
         }
         for rel in protectedFiles {
             guard let expected = manifest.files[rel] else {
@@ -216,13 +248,23 @@ enum Manifest {
                   .trimmingCharacters(in: .whitespacesAndNewlines),
               let signature = Data(base64Encoded: sigB64),
               let pubRaw = Data(base64Encoded: publicKeyB64),
-              let pubKey = try? Curve25519.Signing.PublicKey(rawRepresentation: pubRaw),
-              let canonical = canonicalData(manifest)
+              let pubKey = try? Curve25519.Signing.PublicKey(rawRepresentation: pubRaw)
         else {
             return .invalid("manifest 格式/签名不可读")
         }
-        guard pubKey.isValidSignature(signature, for: canonical) else {
-            return .invalid("签名校验失败（清单被改动或密钥不符）")
+        // 149 轮（lane2 P2）两级签名复核：现役投影（含 min_cli）先判；失败
+        // 回退 base 投影（原始三键）——base 过 = 清单真实但含本 CLI 早于该
+        // 可选键（0.2.19 CLI 读 min_cli 清单的形态，其 canonical 恰等于
+        // base）。此前该态一律报「被改动」：假篡改指控 + minCliNotice 对
+        // 恰是最需要它的人群结构性不可达。结构完整性（files 哈希/schema/
+        // generated_at）全在 base 内，不放松任何约束。
+        let canonical = canonicalData(manifest)
+        let signatureOK = canonical != nil && pubKey.isValidSignature(signature, for: canonical!)
+        if !signatureOK {
+            guard let base = baseCanonicalData(manifest),
+                  pubKey.isValidSignature(signature, for: base) else {
+                return .invalid("签名校验失败（清单被改动或密钥不符）")
+            }
         }
         var collected: [String: Data] = [
             "manifest.json": manifestData,

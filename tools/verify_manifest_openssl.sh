@@ -14,27 +14,38 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="${1:-$(cd "$HERE/.." && pwd)}"
 OPENSSL="${OPENSSL:-openssl}"   # 默认 PATH 里的（本机 OpenSSL 4.x；可覆写
 
+# 149 轮（lane2 P3，T-24 孪生漏网）：/tmp/wxkeep-*.$$ 可预测名 + 失败分支
+# 不清扫——sudo 跑本脚本时预置符号链接可劫持重定向写；签名失败 exit 1
+# 时三个临时件滞留 /tmp。改 mktemp 私有目录 + trap EXIT 兜底清扫
+#（ci.yml manifest-sign 的同款纪律）。
+TMPD=$(mktemp -d /tmp/wxkeep-verify.XXXXXXXX)
+trap 'rm -rf "$TMPD"' EXIT
+
 cd "$ROOT"
-python3 - "$ROOT" > /tmp/wxkeep-canonical.bin.$$ <<'EOF'
+python3 - "$ROOT" > "$TMPD/canonical.bin" <<'EOF'
 import base64, json, sys, os
 root = sys.argv[1]
 m = json.load(open(os.path.join(root, "manifest.json")))
 # 与 Manifest.canonicalData / sign_manifest.py 同算法：sort_keys + 紧凑分隔
-canonical = json.dumps(m, sort_keys=True, separators=(",", ":")).encode()
+# 149 轮（T-26 孪生漏网）：ensure_ascii=False——两签署工具 124/146 轮均已
+# 改，本独立验签器漏改：未来清单含非 ASCII 字符串时 canonical 不同 →
+# 独立复核器自己成了假阴性来源（把维护者引向「清单被改」的错误方向）。
+canonical = json.dumps(m, sort_keys=True, separators=(",", ":"),
+                       ensure_ascii=False).encode()
 sys.stdout.buffer.write(canonical)
 EOF
 
 # SPKI（SubjectPublicKeyInfo）Ed25519 DER：302a300506032b6570032100 + pub32
-python3 - "$ROOT" > /tmp/wxkeep-pub.der.$$ <<'EOF'
+python3 - "$ROOT" > "$TMPD/pub.der" <<'EOF'
 import base64, sys
 raw = base64.b64decode(open(sys.argv[1] + "/keys/release.pub").read().strip())
 assert len(raw) == 32, f"release.pub 非 raw32: {len(raw)}"
 sys.stdout.buffer.write(bytes.fromhex("302a300506032b6570032100") + raw)
 EOF
-tr -d '\n' < "$ROOT/manifest.sig" | base64 -d > /tmp/wxkeep-sig.raw.$$
+tr -d '\n' < "$ROOT/manifest.sig" | base64 -d > "$TMPD/sig.raw"
 
-if "$OPENSSL" pkeyutl -verify -pubin -inkey /tmp/wxkeep-pub.der.$$ \
-     -sigfile /tmp/wxkeep-sig.raw.$$ -rawin -in /tmp/wxkeep-canonical.bin.$$ 2>&1 | grep -q "Signature Verified Successfully"; then
+if "$OPENSSL" pkeyutl -verify -pubin -inkey "$TMPD/pub.der" \
+     -sigfile "$TMPD/sig.raw" -rawin -in "$TMPD/canonical.bin" 2>&1 | grep -q "Signature Verified Successfully"; then
   echo "✓ Ed25519 签名验证通过（openssl $(${OPENSSL} version 2>/dev/null || echo '?')，独立于 CryptoKit）"
 else
   echo "✗ 签名验证失败"; exit 1
@@ -62,5 +73,4 @@ for rel, want in sorted(m["files"].items()):
     print(f"  {mark} {rel}: {got}")
 sys.exit(0 if (ok or warn_only) else 1)
 EOF
-rm -f /tmp/wxkeep-canonical.bin.$$ /tmp/wxkeep-pub.der.$$ /tmp/wxkeep-sig.raw.$$
 echo "✓ 独立验签完成（签名硬门通过；哈希面按环境严格/警告）"

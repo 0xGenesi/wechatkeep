@@ -143,7 +143,8 @@ sudo wxkeep restore                  # ① 字节级全量还原（幂等；重�
 wxkeep runtime remove                # ② 移除运行时组件注入（未装过则无操作）
 wxkeep update-guard --action on      # ③ 恢复微信自动更新（restore 不附带偏好写入——
                                      #    缺此步 = 微信自动更新开关永久关闭）
-wxkeep privacy-guard                 # ④ 恢复遥测键（同因；无恢复方向命令默认即恢复）
+wxkeep privacy-guard                 # ④ 遥测键最小化收尾（该命令无恢复方向——先前写 0 的键
+                                     #    保持最小化；如需逐键恢复请手动 defaults write … -bool true）
 brew uninstall 0xGenesi/tap/wxkeep   # ⑤ 卸载 CLI 本体（可选）
 ```
 
@@ -154,8 +155,10 @@ brew uninstall 0xGenesi/tap/wxkeep   # ⑤ 卸载 CLI 本体（可选）
 
 [tools/GUI/](tools/GUI/) 提供只读菜单栏面板：打开菜单时后台跑
 `doctor --json` 并按整体状态变色、`next_command` 一键复制——不含任何提权
-操作。CLI 为主，GUI 可选。（诚实注记：面板**不做后台周期刷新**——状态在
-菜单展开时刷新；需主动查看时点开菜单即可。）
+操作。CLI 为主，GUI 可选。（149 轮起面板带 **15 分钟周期刷新**（不开菜单
+图标也保持新鲜）与**状态变化系统通知**（首次启动询问授权，拒绝则纯图标
+面——微信自升级冲掉补丁时主动推送而非静默失守）；菜单态刷新窗口最长
+15 分钟内为设计内时延。）
 
 **doctor 退出码合同**（脚本/GUI 判警依据）：退出 0 = 状态面正常（含
 unprotected/partial 等事实态）；退出 1 = 「需立即处置」信号——journal

@@ -188,7 +188,11 @@ jobs:
               | grep -cv '^actions@github\.com$' || true)
             if [ "${human_commits:-0}" -gt 0 ]; then
               echo "branch has $human_commits human commit(s) — NOT force-refreshing (preserving review fixes)"
-              echo "opened=kept" >> "$GITHUB_OUTPUT"
+              # 149 轮 lane4 复核（P3）：此分支曾写 opened=kept，但 if/else 之后
+              # 还有一行无条件 opened=yes——GHA 同 key 后写胜出，kept 恒被覆写
+              #（死码）。而「PR 正文刷新仍会发生」正是 148 轮注释的既定意图，
+              # 故净行为本就是 yes：删死码、kept 分支显式写 yes，语义与实现对齐。
+              echo "opened=yes" >> "$GITHUB_OUTPUT"
             else
               echo "branch exists remotely (bot-only) — force-refreshing onto current base"
               git push origin "+HEAD:$branch"
@@ -198,7 +202,6 @@ jobs:
             git push origin "$branch"
             echo "opened=yes" >> "$GITHUB_OUTPUT"
           fi
-          echo "opened=yes" >> "$GITHUB_OUTPUT"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
           echo "builds=$BUILDS" >> "$GITHUB_OUTPUT"
       - name: Open PR
