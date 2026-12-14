@@ -86,3 +86,32 @@
 
 - **macOS 27**：无新发现。27.2.1 本机全链在役；frida 11-28 至 12-05 连发 6 版（17.28.1→17.31.0，含 macOS 资产）= 注入生态健康。Rosetta 结论不变（28/2027 秋终结）。
 - **brew trust**：本机 Homebrew 7.0.16 实证 `brew trust 0xGenesi/tap` 有效且已入官方 Manpage（`trust-options-target-`）；README/MAINTAINING 表述**不改**。风险注记：7.0.x 信任语义每周滚动（7.0.11 收窄 install 面、7.0.17 修 untap 边界）——升级 brew 时复验一次即可。
+
+## 8. 2026-12-14 增补（150 轮全网复调研）
+
+### 8.1 版本动态——4.2.1 线大放量，归档集完整探明
+
+- **CDN 归档集（逐点探测确证）**：270601-605 + **270641-645（4.2.1.49-53）+ 270688/689/690（4.2.1.96/97/98）**，空档 270646-687（42 连探全 404）。**tip = 270690（4.2.1.98）**；zsbai 12-10 已数字锚定 .49-.53/.96/.97，.98 由 CDN X-搜索定位。本仓 150 轮同轮 day-0 八构建全量（23 条×8）。
+- **270689 体积异常**：归档 532,309,914 字节 vs 270690 的 523,594,295（**+8.7MB**）——位点/序言/fs 实测仍与 gen5 家族恒等，按实值入表（禁用「邻居同构」捷径的纪律在本件直接兑现）。
+- **270627/270416 维持无归档**（dldir1v6/dldir1 双域名实测 404；dldir2 不承载此 bucket）。**270416 新增 MAS 取证航线**：[WeChatUnrevoke #16](https://github.com/zengtianli/WeChatUnrevoke/issues/16)（12-01）证实 Mac App Store 版 CFBundleVersion=270416——MAS 安装体可提 dylib 样本（MAS 签名=Apple 签，非注入人群，仅取证价值）。
+
+### 8.2 竞品格局刷新（12-14）
+
+| 项目 | 2026-12-14 状态 | 变化 |
+|---|---|---|
+| zengtianli/WeChatTweak | **与 CDN tip 同步（270690 双架构，12-12）**；手法自述「4.2.1 重新编译了 parseRevokeXML，新增一代」= 本仓 gen5 | 270627/270688/270690 三构建守卫 cbz `60060034`/store `+0x3D8`/第三点 `+0x468` 与本仓 gen5 表逐字互证通过（AGPL 第二溯源确立） |
+| X1a0He/X1a0HeWeChatPlugin | 2.18.0（12-10）覆盖至 **270689**；**缺 .98/270690**（[#222](https://github.com/X1a0He/X1a0HeWeChatPlugin/issues/222) 12-13） | M1 Max + macOS 27.3 RC 实测注入通过 |
+| zetaloop/BetterWX | **v2.2.0 宣布支持 macOS**（Rust 单二进制，12-02） | **首个跨平台直竞品**；macOS 质量粗糙（[#74](https://github.com/zetaloop/BetterWX/issues/74)：270601 打补丁后微信打不开，12-04 仍 open） |
+| fzlzjerry/wechat-antirecall | 支持上限 270390，arm-only | 掉队中 |
+| sunnyyoung / tanranv5 | sunnyyoung 停更 >10 月；tanranv5 实为其 fork（10-27「适配 270135」） | 上轮「新对手」系漏检 fork，勘误 |
+
+- **keeptip 条件补丁情报**：zengtianli 的「例外清单」（区分本人/他人撤回防双提示）扩至 270416/270627/270688/270690——4.2.0.52+ 清零式 keeptip 存在「本人撤回双提示」，对策=文案分支 code cave。本仓若收到同类反馈可参照（注意 AGPL 溯源标注）。
+- **风控温度计**：X1a0He [#220](https://github.com/X1a0He/X1a0HeWeChatPlugin/issues/220)（12-07）：红包自动领取 12-10 起 100% 触发服务端拦截且恢复按钮失效——**服务端风控对自动化行为明确升级**；防撤回面无同类信号。
+
+### 8.3 合规：DMCA 第三季未出现
+
+- `github/dmca` 2026-11 全月 195 份 + 12 月上半 110 份全量扫描：**零 WeChat 相关 notice**（第二季 06-10 后连续两月无；防撤回类自始零命中）。db 导出类新克隆仍在再生长（episodic 执法非清场）。本仓对策不变。
+
+### 8.4 macOS 27.3
+
+- 27.3 RC 26C60（12-07）→ 正式版预计 12 月中下旬；release notes **无 SIP/AMFI/W^X/签名变化**（Rosetta 相关仅音频插件/打印驱动两类新通知）。27.2.1 本机在役全链健康。27.3 落地后例行冒烟即可。

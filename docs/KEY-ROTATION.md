@@ -113,3 +113,14 @@
 - [ ] `swift test` 全绿
 - [ ] `git log --all --full-history -- keys/release.key` 为空
 - [ ] 发布说明含轮换告示；tap Formula 哈希按新 release 资产复算
+
+## 8. min_cli 的信任级别（150 轮登记——已知取舍的成文化）
+
+- `min_cli` 是**未签名建议字段**：149 轮两级签名复核的 base 三键投影
+  回退（救 0.2.19 假篡改指控）意味着「旧签名 + 任意 min_cli」的组合仍
+  verified——该字段可被无钥者改写（诱导/压制「CLI 太旧请升级」提示）。
+- 信任边界：`files` 哈希/schema/generated_at 全在 base 投影内（供应链
+  完整性零放松）；min_cli 仅驱动 stderr 提示，不参与任何门。
+- 处置：不改（回退是 0.2.19 用户的可达性刚需）；本节即「谁都能改
+  min_cli」的公开声明，升级提示的社会工程风险由 brew 渠道（Formula
+  version 钉 tag 提交）兜底。
