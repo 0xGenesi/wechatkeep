@@ -54,6 +54,10 @@ enum Backup {
     /// Returns the backup URL.
     @discardableResult
     static func make(binary: URL, userData: URL? = nil) throws -> URL {
+        // 150 轮 P2：bundle 内符号链接门——copyItem 跟随链接会把链接目标
+        // 整份复制进用户可读 backups/（信息外泄原语；Signatures.swift 同
+        // 警示的 FS 级漏网）。裸文件（测试夹具）无 .app 祖先，门自跳过。
+        try WeChatApp.guardBinaryInsideBundle(binary)
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss-SSSSSS"
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -82,13 +86,22 @@ enum Backup {
             destination = URL(fileURLWithPath:
                 directory.appendingPathComponent(binary.lastPathComponent).path + ".wxkeep-bak-" + stamp + "-\(n)")
         }
+        // 150 轮 P3：kill -9 落在 copyItem 中途留下无任何校验面的截断备份，
+        // 且它以最新时间戳占据 keep=3 轮换头部（字典序=时间序；day-0 排障
+        // 期反复失败重试会持续产出新备份，截断层长期占据轮换前排）——用户
+        // 按指引手工取用时拿到半截 Mach-O。改两段：先拷到 `.wxkeep-cp-`
+        // 私名 → 尺寸门过了再 rename 上正名；截断层只可能留在私名下（prune
+        // 不认、下次 make 开头清扫），轮换里只进完整拷贝。
+        sweepStaleCopyTemps(in: directory)
+        let tmpDest = URL(fileURLWithPath:
+            directory.appendingPathComponent(".wxkeep-cp-" + UUID().uuidString).path)
         do {
-            try FileManager.default.copyItem(at: binary, to: destination)
+            try FileManager.default.copyItem(at: binary, to: tmpDest)
         } catch {
             // 143 轮 A-3：copyfile 中途失败（ENOSPC/IO）可能已落半截文件——
             // 未封存残件会卡死后续每笔事务的 Resigner --verify --deep
-            // --strict 硬门（verifySizes 失败路径有同款清理，此处此前漏）。
-            try? FileManager.default.removeItem(at: destination)
+            // --strict 硬门。
+            try? FileManager.default.removeItem(at: tmpDest)
             throw BackupError.copyFailed(error.localizedDescription)
         }
         // A truncated backup is worse than none — verify size.
@@ -96,14 +109,36 @@ enum Backup {
         // 进程内注入，I/O 后校验若无直接单测面则 M10 永不可杀，与 M08 的
         // 注入缝判例同族；make 的调用语义不变。）
         do {
-            try verifySizes(source: binary, backup: destination)
+            try verifySizes(source: binary, backup: tmpDest)
         } catch {
-            try? FileManager.default.removeItem(at: destination)
+            try? FileManager.default.removeItem(at: tmpDest)
             throw error
+        }
+        guard rename(tmpDest.path, destination.path) == 0 else {
+            try? FileManager.default.removeItem(at: tmpDest)
+            throw BackupError.copyFailed(
+                "rename \(tmpDest.lastPathComponent) → \(destination.lastPathComponent) 失败: "
+                + String(cString: strerror(errno)))
         }
         prune(keepingNewest: keepCount,
               matching: directory.appendingPathComponent(binary.lastPathComponent).path + ".wxkeep-bak-")
         return destination
+    }
+
+    /// 清扫陈留的 `.wxkeep-cp-*` 拷贝私名（kill -9/断电残件）。只动
+    /// mtime 超 10 分钟的——并发 make 的在途拷贝（分钟级 340MB 慢盘）
+    /// 不受影响。
+    private static func sweepStaleCopyTemps(in directory: URL) {
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(atPath: directory.path) else { return }
+        let cutoff = Date().addingTimeInterval(-600)
+        for name in entries where name.hasPrefix(".wxkeep-cp-") {
+            let url = directory.appendingPathComponent(name)
+            guard let attrs = try? fm.attributesOfItem(atPath: url.path),
+                  let mtime = attrs[.modificationDate] as? Date, mtime < cutoff
+            else { continue }
+            try? fm.removeItem(at: url)
+        }
     }
 
     /// 备份完整性判定（126 轮 M10 抽出）：截断/丢失的备份比没有更糟——

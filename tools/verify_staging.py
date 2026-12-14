@@ -27,6 +27,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+TM_DYLIB = ("/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins"
+            "/testing/libTestingMacros.dylib")
 
 
 def run_group(name, dylib, entries):
@@ -42,8 +44,12 @@ def run_group(name, dylib, entries):
     # 立即重跑全过）。加到 4 档重试 + 重试间 2s 冷却，压掉连发宏插件失败窗口。
     for attempt in range(5):
         try:
+            # 150 轮：TestingMacros 显式装载（对齐 make test 的楔死可靠解
+            # ——macOS 27 CLT 插件发现间歇失效；本轮 8 构建批量首组即楔死
+            # 40 分钟实证）。CI 插件发现正常，多余 -Xswiftc 无害。
             r = subprocess.run(
-                ["swift", "test", "--filter", "BackfillRoundtrip"],
+                ["swift", "test", "--filter", "BackfillRoundtrip",
+                 "-Xswiftc", "-load-plugin-library", "-Xswiftc", TM_DYLIB],
                 capture_output=True, text=True, cwd=ROOT, timeout=600, env=dict(
                     os.environ,
                     WXKEEP_BACKFILL_DYLIB=dylib, WXKEEP_BACKFILL_JSON=open(jf).read()))

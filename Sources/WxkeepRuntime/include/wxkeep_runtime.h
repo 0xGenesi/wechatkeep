@@ -72,7 +72,6 @@ int wxkeep_runtime_test_quiesce_count(void);
 // 锁死「SLOT 语义 = naked thunk」——回退成蹦床即刻红。
 long wxkeep_runtime_test_slot_chain(void);
 
-#endif
 // 自发撤回判别缝（77 续㉘）：1=keep/zero 门放行（非自发 XML）；0=自发
 // （「你撤回」命中——原生删除+原生提示，零干预）。T5 F1 修复的判别器锁。
 int wxkeep_runtime_test_keep_gate(const unsigned char *xml, unsigned long len);
@@ -199,3 +198,5 @@ int wxkeep_runtime_test_clone_ins_invoke(unsigned long long publisher,
                                          unsigned long long pair_obj,
                                          unsigned long ctor_fn, unsigned long amr_fn,
                                          unsigned long base, unsigned long msg_vt_off);
+
+#endif  /* WXKEEP_RUNTIME_H */

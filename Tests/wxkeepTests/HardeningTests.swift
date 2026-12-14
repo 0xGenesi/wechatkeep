@@ -38,6 +38,26 @@ struct HardeningTests {
         #expect(try Data(contentsOf: url) == Data([0x01]))
     }
 
+    /// 150 轮 P2 回归锁：快照权限路径同样走「权限先于 rename」——
+    /// 快照（原文件 0711）+ sync（fsync 在 rename 前）全链终态正确，
+    /// 且不留 .wxkeep-ov-* 残件（chmod/fsync 失败臂清理同型）。
+    @Test func overwriteSnapshotPermsUsesTempBeforeRename() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wxkeep-safewrite-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("main")
+        try Data(repeating: 0x11, count: 8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o711], ofItemAtPath: url.path)
+        try SafeWrite.overwrite(Data(repeating: 0x22, count: 8), to: url, sync: true)
+        let perms = (try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions]) as! NSNumber
+        #expect(perms.intValue == 0o711, "快照权限必须经 tmp 预置后随 rename 存活")
+        #expect(try Data(contentsOf: url) == Data(repeating: 0x22, count: 8))
+        let residue = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        #expect(!residue.contains { $0.hasPrefix(".wxkeep-ov-") },
+                "tmp 预置路径不得留残件（成功路径 rename 后 tmp 消失）")
+    }
+
     // MARK: - pgrep pattern escaping
 
     @Test func pgrepPatternEscapesEREMetacharacters() {

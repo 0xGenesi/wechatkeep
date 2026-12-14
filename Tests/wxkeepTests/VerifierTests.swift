@@ -647,3 +647,74 @@ extension VerifierTests {
         }
     }
 }
+
+// MARK: - 150 轮回归锁：worker 探针行数合同门
+
+extension VerifierTests {
+    /// 149 轮收口的行数合同门（149 轮本体）此前零测试钉——全量测试走真
+    /// worker（行数恒相等），删掉该 guard 照样全绿 = 门自身处于它所防的
+    /// 同款假绿暴露。假 worker（shell 脚本，零可执行内存依赖 → CI/arm64
+    /// 全窗可跑，不吃 environmentUnsuitable 跳过）三形：少行/协议漂移行
+    /// fail-closed、足行放行。
+    @Test func workerRowContractGateFailsClosedOnDroppedRows() throws {
+        let work = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wxkeep-rowgate-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: work) }
+        let blob = work.appendingPathComponent("mini.bin")
+        try Data(repeating: 0xC3, count: 32).write(to: blob)
+        let twoProbeSpec = Verifier.VerifySpec(
+            stubs: [:], zeroRegions: [],
+            probes: [["first-probe", "1"], ["second-probe", "0"]])
+
+        func fakeWorker(_ body: String) throws -> URL {
+            let exe = work.appendingPathComponent("fake-worker-\(UUID().uuidString).sh")
+            try body.write(to: exe, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: exe.path)
+            return exe
+        }
+
+        // ① 少行：2 探针 spec 只回 1 行 → 合同门 fail-closed
+        let short = try fakeWorker("#!/bin/sh\necho \"probe|first-probe|1\"\nexit 0\n")
+        do {
+            _ = try Verifier.run(binary: blob, targetVA: 0x100, spec: twoProbeSpec,
+                                 executable: short)
+            Issue.record("row-contract gate must reject a 1-row output for a 2-probe spec")
+        } catch let e as Verifier.VerifyError {
+            guard case .mismatch(let detail) = e, detail.contains("probe-row contract") else {
+                Issue.record("wrong error: \(e)")
+                return
+            }
+        }
+        // ② 协议漂移：探针文本含 `|` → 4 段行被 compactMap 静默蒸发 → 0 行
+        let drift = try fakeWorker(
+            "#!/bin/sh\necho \"probe|first-probe|1\"\necho \"probe|with|pipe|1\"\nexit 0\n")
+        #expect(throws: Verifier.VerifyError.self) {
+            try Verifier.run(binary: blob, targetVA: 0x100, spec: twoProbeSpec,
+                             executable: drift)
+        }
+        // ③ 足行：2 探针 2 行 → 放行（门只看行数，不越权判值）
+        let ok = try fakeWorker(
+            "#!/bin/sh\necho \"probe|first-probe|1\"\necho \"probe|second-probe|0\"\nexit 0\n")
+        let rows = try Verifier.run(binary: blob, targetVA: 0x100, spec: twoProbeSpec,
+                                    executable: ok)
+        #expect(rows.map(\.text) == ["first-probe", "second-probe"])
+        #expect(rows.map(\.returned) == [true, false])
+    }
+}
+
+// MARK: - 150 轮回归锁：CI 环境不得静默 skip 集成面
+
+extension VerifierTests {
+    /// 8 个集成测吃 environmentUnsuitable 跳过（.build/debug/wxkeep 不在
+    /// 场或 worker probe 拒绝）——二进制路径派生或 probe 形态一旦漂移，
+    /// CI 退出码仍 0、无任何机器可判信号（跳过只在日志文本里）。本守卫：
+    /// CI 环境在场时二进制必须可寻址（fail-red 而非 skip）；本地窗无
+    /// CI 变量即恒跳过（不折腾非 CI 环境）。
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CI"] != nil))
+    func ciEnvironmentMustHaveCLIProductBinary() {
+        #expect(VerifierTests.wxkeepBinary != nil,
+                "CI 腿上 wxkeep CLI 二进制不可寻址（8 个 Verifier 集成测静默 skip）——检查 ci.yml 构建产物路径")
+    }
+}

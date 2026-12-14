@@ -18,7 +18,14 @@ staging 四件套即本工具产出。
   python3 tools/sign_manifest_openssl.py --key ... --root var/ab/t1     # 签署 staging 目录
 客户端校验：`wxkeep manifest` / tools/verify_manifest_openssl.sh（三方互证）。
 """
-import argparse, base64, hashlib, json, os, re, subprocess, sys, tempfile, time
+import argparse, base64, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+
+# 150 轮 P3（供应链卫生）：openssl 承载 -inkey 原钥——PATH 劫持（恶意
+# shim / wrapped openssl）= 发布根钥整把外泄。解析即回显 + OPENSSL_BIN
+# 覆写：输出里恒有实际使用的二进制路径（CI 日志可审计），劫持形态从
+# 静默变可见。verify_manifest_openssl.sh 的 OPENSSL 环境变量同名对齐。
+OPENSSL = os.environ.get("OPENSSL_BIN") or shutil.which("openssl") or "openssl"
+print(f"openssl: {OPENSSL}", file=sys.stderr)
 
 PROTECTED = ["config.json", "signatures.json"]
 PKCS8_PREFIX = bytes.fromhex('302e020100300506032b657004220420')
@@ -113,7 +120,7 @@ def main():
         tf.write(canonical)
         to_sign = tf.name
     try:
-        p = subprocess.run(['openssl', 'pkeyutl', '-sign', '-inkey', args.key,
+        p = subprocess.run([OPENSSL, 'pkeyutl', '-sign', '-inkey', args.key,
                             '-rawin', '-in', to_sign],
                            capture_output=True, check=True)
     finally:
@@ -144,11 +151,11 @@ def verify_openssl(pem_path, message, signature):
         pubf = os.path.join(td, 'pub.pem')
         open(payload, 'wb').write(message)
         open(sigf, 'wb').write(signature)
-        if subprocess.run(['openssl', 'pkey', '-in', pem_path,
+        if subprocess.run([OPENSSL, 'pkey', '-in', pem_path,
                            '-pubout', '-out', pubf],
                           capture_output=True).returncode != 0:
             return None
-        r = subprocess.run(['openssl', 'pkeyutl', '-verify', '-pubin',
+        r = subprocess.run([OPENSSL, 'pkeyutl', '-verify', '-pubin',
                             '-inkey', pubf, '-rawin', '-in', payload,
                             '-sigfile', sigf], capture_output=True)
         if r.returncode == 0:

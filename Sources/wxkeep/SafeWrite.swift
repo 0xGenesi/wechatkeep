@@ -29,16 +29,25 @@ enum SafeWrite {
         let fm = FileManager.default
         let perms = permissions ?? ((try? fm.attributesOfItem(atPath: url.path)[.posixPermissions]) as? NSNumber)?
             .intValue
-        // 142 P2（机密件面）：显式 permissions 走「权限先于 rename」——旧序
-        // （atomic rename → setAttributes）在 rename 与 chmod 之间进程死亡时
-        // 把机密留 0644（dbkeys.json = 全部聊天库解密密钥；124 轮 hits 文件
-        // 同课已修、本文件当时漏改）。唯一名临时件：撕裂面只伤 tmp。
-        if let perms, permissions != nil {
+        // 150 轮 P2（142 P2 的默认分支收口——可执行面）：只要拿到权限
+        //（显式或快照）一律走「权限先于 rename」。旧默认分支 rename→chmod
+        // 两步之间的 kill/抛错把主可执行留 0644（无执行位=无法启动），且
+        // 此后所有恢复路径（journal 处方 remove 的快照回写）保样复制坏
+        // 权限、全链无一处修复；抛错形态还被 install 的 R-3 臂按「原子
+        // 替换失败=零目标字节」收口 journal，而 main 实已被替换（证据
+        // 自毁）。权限在 tmp 上就位后再 rename：rename 成功即终态，崩溃
+        // 窗与抛错窗同时关死（R-3 臂的前提自此为真）。
+        if let perms {
             let tmp = url.deletingLastPathComponent()
                 .appendingPathComponent(".wxkeep-ov-\(UUID().uuidString)")
             try data.write(to: tmp, options: .atomic)
-            try fm.setAttributes([.posixPermissions: perms], ofItemAtPath: tmp.path)
-            if sync { try fsyncDeep(tmp) }
+            do {
+                try fm.setAttributes([.posixPermissions: perms], ofItemAtPath: tmp.path)
+                if sync { try fsyncDeep(tmp) }
+            } catch {
+                try? fm.removeItem(at: tmp)
+                throw error
+            }
             guard rename(tmp.path, url.path) == 0 else {
                 try? fm.removeItem(at: tmp)
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno),
@@ -47,10 +56,9 @@ enum SafeWrite {
             }
             return
         }
+        // 原文件缺失（权限无从快照）：保持 .atomic 直写（新建默认权限 =
+        // 既有合同「Missing file → created with default perms」）。
         try data.write(to: url, options: .atomic)
-        if let perms {
-            try fm.setAttributes([.posixPermissions: perms], ofItemAtPath: url.path)
-        }
         if sync { try fsyncDeep(url) }
     }
 

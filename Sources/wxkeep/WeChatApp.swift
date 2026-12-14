@@ -87,6 +87,36 @@ enum WeChatApp {
         return URL(fileURLWithPath: app.path).appendingPathComponent(path)
     }
 
+    /// 150 轮 P2：bundle 内符号链接门。`Contents/` 子树内任何一环被换成
+    /// 符号链接时，两条信任域越界同时成立：① Patcher 的原位定点写
+    ///（FileHandle forUpdating 跟随链接 → root 写偏向到链接目标，145 轮
+    /// 字符串逃逸门挡的是 config 里的路径分量，挡不住位点文件本身）；②
+    /// Backup.make 的 copyItem（跟随链接把目标内容整份复制进用户可读
+    /// backups/ → 信息外泄原语，Signatures.swift 同警示的 FS 级漏网）。
+    /// 判据（对祖先合法别名零误伤）：bundle 根与二进制都先解析真实路径，
+    /// 要求真实二进制仍在真实 bundle 根内、且尾部仍携带原 bundle 相对
+    /// 形状——`Contents/…` 内任何一环是链接，两者必有一个不成立。找
+    /// 不到 `.app` 祖先（裸文件/测试夹具）不设防（维持既有语义）。
+    static func guardBinaryInsideBundle(_ binary: URL) throws {
+        let comps = binary.standardizedFileURL.pathComponents
+        guard comps.count > 1, comps[0] == "/",
+              let idx = comps.lastIndex(where: { $0.lowercased().hasSuffix(".app") }) else {
+            return
+        }
+        // comps[0] 是 "/"（Foundation 惯例）——从 1 开始 join 免双斜杠。
+        let appPath = "/" + comps[1...idx].joined(separator: "/")
+        let realRoot = (appPath as NSString).resolvingSymlinksInPath
+        let realBinary = (binary.path as NSString).resolvingSymlinksInPath
+        let rel = String(binary.standardizedFileURL.path.dropFirst(appPath.count))
+        let inside = realBinary.hasPrefix(realRoot + "/") && rel.count > 1
+            && realBinary.hasSuffix(rel)
+        guard inside else {
+            throw ValidationError(
+                "\(binary.path) 解析后不在 \(appPath) bundle 内（Contents 子树存在符号链接）——"
+                + "拒绝原位写/备份复制；请使用真实 bundle（官方 dmg 安装体）。")
+        }
+    }
+
     static func isWritable(_ url: URL) -> Bool {
         FileManager.default.isWritableFile(atPath: url.path)
     }

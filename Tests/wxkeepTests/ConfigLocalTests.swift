@@ -224,3 +224,27 @@ extension ConfigLocalTests {
     #expect(!Config.sudoCwdRefusal(configPath: userDataConfig, cwd: home,
                                    euid: 0, fileName: "signatures.json"))
 }
+
+// MARK: - 150 轮回归锁：chown 收域边界
+
+/// 裸 hasPrefix 会把兄弟目录判成「域内」（userData=…/wxkeep 时
+/// …/wxkeepnote/… 带前缀）→ sudo 下对既有目录树 chown -R，违反
+/// 「域外既有目录不动」不变量。150 轮抽纯函数后按边界钉死。
+@Test func chownDomainExcludesSiblingPrefixes() {
+    let user = "/Users/someone/Library/Application Support/wxkeep"
+    // 域内既有子树 → 收域内（142/148/149 语义保持）
+    #expect(Config.chownDomainCovers(user + "/backups", userDataPath: user,
+                                     preExisting: true))
+    #expect(Config.chownDomainCovers(user, userDataPath: user, preExisting: true))
+    // 本次新建链 → 恒收（域外新建也归我们，149 语义保持）
+    #expect(Config.chownDomainCovers("/tmp/x.json", userDataPath: user,
+                                     preExisting: false))
+    // 兄弟前缀陷阱（本轮修复本体）：wxkeepnote / wxkeepfoo 都不得判域内
+    #expect(!Config.chownDomainCovers(
+        user + "note/sub", userDataPath: user, preExisting: true))
+    #expect(!Config.chownDomainCovers(
+        user + "foo/backups", userDataPath: user, preExisting: true))
+    // 域外既有目录 → 不动
+    #expect(!Config.chownDomainCovers("/tmp/x", userDataPath: user,
+                                      preExisting: true))
+}

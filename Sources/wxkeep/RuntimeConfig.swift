@@ -158,7 +158,8 @@ enum RuntimeConfig {
     /// 68 行 = 4.1.15 全家族（除从未发布的 270087/270092）+ 270131-135
     /// + 4.2.0 线 270340-270389（11/02 补齐 340-351，11/07 补 352，
     /// 139 轮补 353+385-389，143 轮补 390）
-    /// × 双架构（43 构建 × 2 = 86 行，149 轮现量——270605 于 149 轮补齐）。
+    /// × 双架构（51 构建 × 2 = 102 行，150 轮现量——270605 于 149 轮补齐，
+    /// 4.2.1 线 270641-645/270688-690 八构建于 150 轮补齐）。
     ///
     /// funcSize 覆盖率（77 续②补 16 行、⑫ zsbai 回填 6 行，2026-10-26/27；
     /// 135 轮补 270352 双架构 2 行；139 轮补 270353+270385-389 双架构
@@ -339,6 +340,36 @@ enum RuntimeConfig {
         HookRow(build: "270605", uuid: "4c4c444e-5555-3144-a17e-2f2d21e22a31",
                 arch: "x86_64", hook_off: "0x4890680", msg_arg: 1, xml_sso_off: 0,
                 expected: "554889E54157415641545348", func_size: 3472),
+        // —— 4.2.1 线 270641-645/270688-690（150 轮 day-0 批量，gen5 代）：
+        // 八构建 x64 序言/func_size 与 270604/605 恒等（3472，实测非同构
+        // 假设——每构建本机 pristine 切片独立派生；guard→FUNCTION_STARTS
+        // 链全过 E8 唯一调用者拓扑门）。arm64 revoke−0x1B8/fs 2608 同代。
+        // 270689 官方 CDN 件体积异常 +8.7MB（对 270690）——位点/序言/fs
+        // 实测仍与家族恒等，行按实值入表。
+        HookRow(build: "270641", uuid: "4c4c448b-5555-3144-a146-0215d57f01ca",
+                arch: "x86_64", hook_off: "0x499b8c0", msg_arg: 1, xml_sso_off: 0,
+                expected: "554889E54157415641545348", func_size: 3472),
+        HookRow(build: "270642", uuid: "4c4c4474-5555-3144-a1c0-c83dee5cced7",
+                arch: "x86_64", hook_off: "0x499b710", msg_arg: 1, xml_sso_off: 0,
+                expected: "554889E54157415641545348", func_size: 3472),
+        HookRow(build: "270643", uuid: "4c4c44a3-5555-3144-a185-2da1b8f8e698",
+                arch: "x86_64", hook_off: "0x49a2f60", msg_arg: 1, xml_sso_off: 0,
+                expected: "554889E54157415641545348", func_size: 3472),
+        HookRow(build: "270644", uuid: "4c4c44e0-5555-3144-a17b-3839844cfd25",
+                arch: "x86_64", hook_off: "0x499b710", msg_arg: 1, xml_sso_off: 0,
+                expected: "554889E54157415641545348", func_size: 3472),
+        HookRow(build: "270645", uuid: "4c4c44fd-5555-3144-a168-9c37a7cfc83f",
+                arch: "x86_64", hook_off: "0x49c01d0", msg_arg: 1, xml_sso_off: 0,
+                expected: "554889E54157415641545348", func_size: 3472),
+        HookRow(build: "270688", uuid: "4c4c444b-5555-3144-a1fa-f7143c01ad1f",
+                arch: "x86_64", hook_off: "0x49bfbf0", msg_arg: 1, xml_sso_off: 0,
+                expected: "554889E54157415641545348", func_size: 3472),
+        HookRow(build: "270689", uuid: "4c4c448f-5555-3144-a170-926ead1d3d47",
+                arch: "x86_64", hook_off: "0x499b710", msg_arg: 1, xml_sso_off: 0,
+                expected: "554889E54157415641545348", func_size: 3472),
+        HookRow(build: "270690", uuid: "4c4c44b2-5555-3144-a187-643682f72257",
+                arch: "x86_64", hook_off: "0x49c5f20", msg_arg: 1, xml_sso_off: 0,
+                expected: "554889E54157415641545348", func_size: 3472),
         HookRow(build: "270353", uuid: "8cb5f29e-fc1d-3d47-897a-272a4651e916",
                 arch: "arm64", hook_off: "0x4e7d194", msg_arg: 1, xml_sso_off: 0,
                 expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 4380),
@@ -365,6 +396,33 @@ enum RuntimeConfig {
                 expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
         HookRow(build: "270605", uuid: "4c4c447a-5555-3144-a1f1-697c7ee0a451",
                 arch: "arm64", hook_off: "0x41390a8", msg_arg: 1, xml_sso_off: 0,
+                expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
+        // —— 4.2.1 线 270641-645/270688-690（150 轮 day-0 批量，gen5 代）：
+        // arm64 序言家族恒定（F85FBCA9…），revoke−0x1B8/fs 2608 每构建
+        // LC_FUNCTION_STARTS 实测（derive_hooks_arm64.py，150 轮新工具）。
+        HookRow(build: "270641", uuid: "4c4c44ab-5555-3144-a1a7-8c4163e197f1",
+                arch: "arm64", hook_off: "0x4229bd8", msg_arg: 1, xml_sso_off: 0,
+                expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
+        HookRow(build: "270642", uuid: "4c4c44d2-5555-3144-a1f4-dc90cc029b19",
+                arch: "arm64", hook_off: "0x4229958", msg_arg: 1, xml_sso_off: 0,
+                expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
+        HookRow(build: "270643", uuid: "4c4c449e-5555-3144-a137-461b9a2248e7",
+                arch: "arm64", hook_off: "0x4230698", msg_arg: 1, xml_sso_off: 0,
+                expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
+        HookRow(build: "270644", uuid: "4c4c443c-5555-3144-a1d6-b10dc612f392",
+                arch: "arm64", hook_off: "0x4229958", msg_arg: 1, xml_sso_off: 0,
+                expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
+        HookRow(build: "270645", uuid: "4c4c4463-5555-3144-a1f1-1d597db7759c",
+                arch: "arm64", hook_off: "0x4249158", msg_arg: 1, xml_sso_off: 0,
+                expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
+        HookRow(build: "270688", uuid: "4c4c4468-5555-3144-a1d3-8fc61562259e",
+                arch: "arm64", hook_off: "0x4248e18", msg_arg: 1, xml_sso_off: 0,
+                expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
+        HookRow(build: "270689", uuid: "4c4c443d-5555-3144-a12f-11b3c46595ca",
+                arch: "arm64", hook_off: "0x4229958", msg_arg: 1, xml_sso_off: 0,
+                expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
+        HookRow(build: "270690", uuid: "4c4c4466-5555-3144-a1c3-fcd934e93537",
+                arch: "arm64", hook_off: "0x424e558", msg_arg: 1, xml_sso_off: 0,
                 expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
         HookRow(build: "270084", uuid: "a08e3e78-cc29-3927-9375-883c644d8ff8",
                 arch: "arm64", hook_off: "0x4bb380c", msg_arg: 1, xml_sso_off: 0,
@@ -795,11 +853,13 @@ enum RuntimeConfig {
     static func writeTip(text: String?, rewriteSelf: Bool?, keep: Bool? = nil,
                          at targets: [URL] = configWriteTargets,
                          base candidates: [URL]? = nil) throws -> [URL] {
-        var dict = mergedWriteBaseSeeded(explicitBase: candidates, defaultTargets: targets)
-        if let text { dict["tip_text"] = text }
-        if let rewriteSelf { dict["rewrite_self"] = rewriteSelf }
-        if let keep { dict["keep_message"] = keep }
-        return try writePlist(dict, to: targets)
+        try writePlist(to: targets) {
+            var dict = mergedWriteBaseSeeded(explicitBase: candidates, defaultTargets: targets)
+            if let text { dict["tip_text"] = text }
+            if let rewriteSelf { dict["rewrite_self"] = rewriteSelf }
+            if let keep { dict["keep_message"] = keep }
+            return dict
+        }
     }
 
     /// 移除 tip_text（hook 仍武装：keep_message 通用 keeptip 不受影响）。
@@ -807,9 +867,11 @@ enum RuntimeConfig {
     @discardableResult
     static func removeTip(at targets: [URL] = configWriteTargets,
                           base candidates: [URL]? = nil) throws -> [URL] {
-        var dict = mergedWriteBaseSeeded(explicitBase: candidates, defaultTargets: targets)
-        dict.removeValue(forKey: "tip_text")
-        return try writePlist(dict, to: targets)
+        try writePlist(to: targets) {
+            var dict = mergedWriteBaseSeeded(explicitBase: candidates, defaultTargets: targets)
+            dict.removeValue(forKey: "tip_text")
+            return dict
+        }
     }
 
     /// V3-M2 克隆实验开关（docs/V3-CHARTER.md M2）：clone_message 键，
@@ -820,9 +882,11 @@ enum RuntimeConfig {
     static func writeCloneMessage(_ on: Bool,
                                   at targets: [URL] = configWriteTargets,
                                   base candidates: [URL]? = nil) throws -> [URL] {
-        var dict = mergedWriteBaseSeeded(explicitBase: candidates, defaultTargets: targets)
-        dict["clone_message"] = on
-        return try writePlist(dict, to: targets)
+        try writePlist(to: targets) {
+            var dict = mergedWriteBaseSeeded(explicitBase: candidates, defaultTargets: targets)
+            dict["clone_message"] = on
+            return dict
+        }
     }
 
     /// plist 原子写多目标；至少一份成功即返回成功清单，全败抛末次错误。
@@ -901,13 +965,20 @@ enum RuntimeConfig {
         }
     }
 
-    private static func writePlist(_ dict: [String: Any], to targets: [URL]) throws -> [URL] {
-        let out = try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
+    private static func writePlist(to targets: [URL],
+                                   dict: () throws -> [String: Any]) throws -> [URL] {
         var written: [URL] = []
         var lastError: Error?
         // 141 轮 P2：两份的写循环整体持锁（读-合-写在调用方——锁窗口
         // 覆盖双份写段，收敛「W1A→W2A→W2B→W1B」交错）。
+        // 150 轮 P3：读-合-写**整体**进锁——此前基座读取（mergedWriteBase
+        // Seeded）在锁外完成，tip/hooks/clone 三命令并发时 W2 用锁外旧基
+        // 座合成的 dict 顶掉 W1 刚并入的键（lost update；hooks 键被顶掉
+        // = arm64 跳板装机退化为可崩形态）。dict 提供者在锁内求值：合并
+        // 读到的即最新盘面。
         try withConfigWriteLock {
+        let dict = try dict()
+        let out = try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
         for target in targets {
             do {
                 try FileManager.default.createDirectory(
@@ -1001,41 +1072,46 @@ enum RuntimeConfig {
     @discardableResult
     static func mergeKnownHooks(into targets: [URL] = configWriteTargets,
                                 base candidates: [URL]? = nil) throws -> [HookRow] {
-        // 基座缺省 = 写目标自身（容器优先叠加）+ legacy 迁移种子——与
-        // writeTip/removeTip 共用 mergedWriteBaseSeeded（同语义单点）；
-        // 显式 base（含 []）供测试注入/隔离。
-        var dict = candidates != nil
-            ? mergedWriteBase(from: candidates)
-            : mergedWriteBaseSeeded(defaultTargets: targets)
+        var rows: [[String: Any]] = []
+        // 150 轮 P3：基座读取 + 合并整体进锁（writePlist 闭包形）——锁外
+        // 读基座会让并发 tip 写者的键在本份合成时丢失（lost update）。
+        let written = try writePlist(to: targets) {
+            // 基座缺省 = 写目标自身（容器优先叠加）+ legacy 迁移种子——与
+            // writeTip/removeTip 共用 mergedWriteBaseSeeded（同语义单点）；
+            // 显式 base（含 []）供测试注入/隔离。
+            var dict = candidates != nil
+                ? mergedWriteBase(from: candidates)
+                : mergedWriteBaseSeeded(defaultTargets: targets)
 
-        var rows: [[String: Any]] = (dict["hooks"] as? [[String: Any]]) ?? []
-        let knownUUIDs = Set(knownHooks.map(\.uuid))
-        // 扩展字段保全（136 轮体检 P1）：knownHooks 行的 uuid = wechat.dylib
-        // 的 LC_UUID，与实验派生行**必然同源**——行上的 clone_*/锚字段是
-        // 已知表不产出的研究面数据。此前按 uuid 去重替换会把增强行整个
-        // 换成 pristine 行：任何一次 `runtime hooks` / `runtime install`
-        // 都静默抹掉全部克隆字段（本机 270135 行 11-01 手工写入后从未跑过
-        // 同步才存活——下次装机即丢）。修法：替换前捕获旧行键值；pristine
-        // 行**没有的键**才回植（新旧都有 = 新表胜出，与 locate --append
-        // 溯源刷新同哲学——管理面新知识优先，研究面独有数据不丢）。
-        var extensions: [String: [String: Any]] = [:]
-        for row in rows where (row["uuid"] as? String).map(knownUUIDs.contains) ?? false {
-            guard let uuid = row["uuid"] as? String else { continue }
-            extensions[uuid, default: [:]].merge(row) { _, new in new }
-        }
-        rows.removeAll { ($0["uuid"] as? String).map(knownUUIDs.contains) ?? false }
-        let encoder = JSONEncoder()
-        for hook in knownHooks {
-            let data = try encoder.encode(hook)
-            var fresh = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-            if let uuid = fresh["uuid"] as? String, let old = extensions[uuid] {
-                for (k, v) in old where fresh[k] == nil { fresh[k] = v }
+            var existing = (dict["hooks"] as? [[String: Any]]) ?? []
+            let knownUUIDs = Set(knownHooks.map(\.uuid))
+            // 扩展字段保全（136 轮体检 P1）：knownHooks 行的 uuid = wechat.dylib
+            // 的 LC_UUID，与实验派生行**必然同源**——行上的 clone_*/锚字段是
+            // 已知表不产出的研究面数据。此前按 uuid 去重替换会把增强行整个
+            // 换成 pristine 行：任何一次 `runtime hooks` / `runtime install`
+            // 都静默抹掉全部克隆字段（本机 270135 行 11-01 手工写入后从未跑过
+            // 同步才存活——下次装机即丢）。修法：替换前捕获旧行键值；pristine
+            // 行**没有的键**才回植（新旧都有 = 新表胜出，与 locate --append
+            // 溯源刷新同哲学——管理面新知识优先，研究面独有数据不丢）。
+            var extensions: [String: [String: Any]] = [:]
+            for row in existing where (row["uuid"] as? String).map(knownUUIDs.contains) ?? false {
+                guard let uuid = row["uuid"] as? String else { continue }
+                extensions[uuid, default: [:]].merge(row) { _, new in new }
             }
-            rows.append(fresh)
+            existing.removeAll { ($0["uuid"] as? String).map(knownUUIDs.contains) ?? false }
+            let encoder = JSONEncoder()
+            for hook in knownHooks {
+                let data = try encoder.encode(hook)
+                var fresh = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+                if let uuid = fresh["uuid"] as? String, let old = extensions[uuid] {
+                    for (k, v) in old where fresh[k] == nil { fresh[k] = v }
+                }
+                existing.append(fresh)
+            }
+            dict["hooks"] = existing
+            rows = existing   // 锁内产物带出（回读映射在锁外做，无并发面）
+            return dict
         }
-        dict["hooks"] = rows
-
-        let written = try writePlist(dict, to: targets)
         hooksLastWrittenTargets = written   // 141 轮 P3：CLI 侧只报实际写成的份
         return rows.map { row in
             // 合并产物回读为 HookRow 只为计数/展示；不合法的自定义行会被

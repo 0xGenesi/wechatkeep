@@ -4,8 +4,9 @@ import Foundation
 @testable import wxkeep   // RuntimeConfig.knownHooks（跨边界回归用）
 
 // M-R2 runtime hook 核心纯逻辑：<replacemsg> 内文等长改写。
-// hook 点 = 撤回解析汇点 wrapper（0x537d910@270099，drive22 终验定案），
-// XML SSO 嵌在 rsi+0x130（tag@0 = len<<1|isLong；长串 size@+8、ptr@+0x10）。
+// hook 点 = 撤回解析入口 parse 直挂（0x537db40@270099，drive25 地面真值——
+// ㉒ 定案；0x537d910 只是 parse 的上游 wrapper 区间起点，勿作挂点层级），
+// XML SSO 直读 rsi（drive25 口径；rsi+0x130 是 wrapper 时代的旧读位）。
 // 规则：内文须含「撤回」needle；文案 ≤ 内文才改写，差额空格填充——
 // SSO 结构与分配器零接触。SSO 构造在 C 侧完成（wxkeep_runtime_test_rewrite），
 // 返回内文长度；-1 = 未命中/放弃。

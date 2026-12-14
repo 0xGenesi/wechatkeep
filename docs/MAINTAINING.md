@@ -40,9 +40,15 @@
    rsi = sysmsg XML 裸 SSO；wrapper+0x130 旧口径已被真实撤回证伪，wrapper
    拓扑仅保留为交叉诊断），序言门 `554889E54157415641554154` 全过才产出。
    行加入 Sources/wxkeep/RuntimeConfig.swift 的 `knownHooks`（跨边界测试
-   会锁 schema），并同步 arm64（arm64 行 = catalog arm64 revoke 位点所在
-   函数起点，序言门 `F85FBCA9F65701A9F44F02A9FD7B03A9`，见 ㉒ 轮记录）。
+   会锁 schema），并同步 arm64——150 轮起有专用工具：
+   `python3 tools/derive_hooks_arm64.py <thin-arm64.dylib> <revoke-site-hex> <build>`
+   （revoke 位点→LC_FUNCTION_STARTS 所在函数起点→16B 序言家族门
+   `F85FBCA9F65701A9F44F02A9FD7B03A9`→func_size→UUID；gen4=−0x278/
+   gen5=−0x1B8 等几何常量不硬编码，按实算——150 轮新工具，见该脚本头注）。
+   x64 序言门 150 轮起收编 gen5 家族（`…41545348`，双家族白名单）。
    arm64 行加好后跑 `wxkeep runtime hooks` 刷新即可，无需重装 dylib。
+   **catalog↔hooks 配对不变量**（150 轮回归锁）：270084+ 且 revoke 面带
+   arm64 条目的构建必须有 hooks 行（day-0 同轮补，豁免须具名）。
 9. **verify spec 变体（可选，行为验证的构建覆盖）**：
    `python3 tools/gen_verify_spec.py <thin-x64.dylib> <isRevokemsg-site-hex> --variant <build>`
    `python3 tools/gen_verify_spec_arm64.py <thin-arm64.dylib> <cbz-site-hex> --variant <build>`

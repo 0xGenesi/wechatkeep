@@ -30,7 +30,14 @@ import sys
 import machutil
 
 LC_UUID = 0x1B
-EXPECTED_PROLOGUE = bytes.fromhex("554889E54157415641554154")
+# 序言家族门（150 轮收编 gen5）：4.2.1 函数体大重排叶子化（push r13/r15
+# 消失 → 4154 尾改 41545348），两代都是纯 push 序言（蹦床换址安全；
+# runtime 侧 x64_prologue_relocatable 字节扫描门同样放行）。旧版单值门
+# 在 gen5（270601+）上恒拒=工具漂移（145 起 hooks 派生走人工路径未暴露）。
+EXPECTED_PROLOGUES = {
+    bytes.fromhex("554889E54157415641554154"),   # 主代（4.1.x-4.2.0）
+    bytes.fromhex("554889E54157415641545348"),   # gen5（4.2.1 线）
+}
 CALL_SCAN_BACK = 0x400          # wrapper 长度 ~0x230（270099），取两倍窗
 
 
@@ -92,10 +99,10 @@ def main():
 
     off = machutil.va2off(d, parse_entry)
     prologue = d[off:off + 12]
-    if prologue != EXPECTED_PROLOGUE:
+    if prologue not in EXPECTED_PROLOGUES:
         raise SystemExit(
             f"parse {parse_entry:#x} 序言 {prologue.hex().upper()} != 纯栈操作门"
-            f"（{EXPECTED_PROLOGUE.hex().upper()}）——蹦床换址不安全，拒绝派生")
+            f"（家族门 {sorted(p.hex().upper() for p in EXPECTED_PROLOGUES)}）——蹦床换址不安全，拒绝派生")
 
     # parse 直挂（㉒ 口径）：hook_off=parse 入口，rsi（msg_arg=1）即 XML SSO。
     # func_size = 到下一函数起点的距离（布局指纹；dylib 侧 image_layout/

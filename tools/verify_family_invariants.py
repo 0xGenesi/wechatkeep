@@ -49,7 +49,7 @@ DUP_ID_BUILDS = {
     "269363", "269362", "269336", "42530", "41754", "39917", "38959", "37335",
 }
 
-EXPECTED_TOTALS = {"builds": 132, "entries": 2203}   # 148 轮：270605（4.2.1.13）23 条入目
+EXPECTED_TOTALS = {"builds": 140, "entries": 2387}   # 150 轮：4.2.1 放量批 270641-645/688/689/690 ×23 入目
 
 # 家族指纹表（134 轮实测固化；新派生轮 = 登记新指纹行 + 注出处）。
 EXPECTED_FINGERPRINTS = {
@@ -94,7 +94,10 @@ EXPECTED_FINGERPRINTS = {
     # 守卫 30C0（4.2.1 新形）+ update 双架构 16 点。
     # 2026-12-03 148 轮：270605（4.2.1.13）入同指纹——全 23 条与 270604 同址
     # 同字节（CDN 独立派生与 watcher CI 双源互证），计数 2→3。
-    "revoke|arm64|33000014x1;revoke|x86_64|30C0x1,31C0C3909090909090x1;revoke-keeptip|arm64|60060034x1,7FE600F9x1;revoke-keeptip|x86_64|0FB607A801740D4883x1,4831C06690488983C8010000x1;update|arm64|00008052C0035FD6x2,C0035FD6x6;update|x86_64|31C0C3x2,C3x6": 3,
+    # 2026-12-14 150 轮：4.2.1 放量批 270641-645/270688/689/690 八构建入同
+    # 指纹（每构建独立派生+本机切片三重核对，计数 3→11；zengtianli 三构建
+    # AGPL config 逐字互证 gen5 五元组一致）。
+    "revoke|arm64|33000014x1;revoke|x86_64|30C0x1,31C0C3909090909090x1;revoke-keeptip|arm64|60060034x1,7FE600F9x1;revoke-keeptip|x86_64|0FB607A801740D4883x1,4831C06690488983C8010000x1;update|arm64|00008052C0035FD6x2,C0035FD6x6;update|x86_64|31C0C3x2,C3x6": 11,
 }
 
 

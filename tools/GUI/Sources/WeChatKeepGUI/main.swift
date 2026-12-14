@@ -261,7 +261,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// 刷新不会双跑）。doctor 内部跑 codesign/spctl/崩溃扫描，15 分钟
     /// 一轮对电池与 CPU 都可忽略；比菜单态陈旧 15 分钟内是设计内窗口。
     static let refreshInterval: TimeInterval = 15 * 60
-    var periodicTimer: Timer?
+    /// 150 轮 P2：Timer.scheduledTimer 在 App Nap 下会被冻结推迟——accessory
+    /// 应用菜单不开恰是本功能的目标场景（用户几小时不点图标），Nap 期间
+    /// doctor 不轮询、UNNotification 不发，「自升级冲掉补丁」通知整体延迟
+    /// 到 Nap 解除。NSBackgroundActivityScheduler 是系统为该场景设计的
+    /// 调度器（与 power management 协商，Nap 下照常按间隔唤醒）。
+    var activityScheduler: NSBackgroundActivityScheduler?
 
     /// 最近一次**成功** doctor 的 overall（通知变化检测的基准；失败轮不
     /// 参与比较——瞬态 doctor 失败不制造「状态变化」噪声）。
@@ -277,18 +282,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         statusItem.menu = menu
         setupNotifications()
-        periodicTimer = Timer.scheduledTimer(
-            withTimeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
+        let scheduler = NSBackgroundActivityScheduler(
+            identifier: "wxkeep.gui.periodic-doctor")
+        scheduler.interval = Self.refreshInterval
+        scheduler.repeats = true
+        scheduler.qualityOfService = .background
+        scheduler.schedule { [weak self] completion in
             self?.dispatchDoctorRefresh()
+            completion(.finished)
         }
+        activityScheduler = scheduler
         // 146 轮 P2：启动即渲染「检查中…」，首轮 doctor 前不再空白菜单。
         rebuildMenu(nil)
+        // 150 轮 P3：首轮 doctor 进去重门（doctorInFlight 预置）——启动后
+        // 40s 窗内用户点图标不再排第二轮串行 doctor（结果幂等，纯浪费
+        // 一轮 codesign/spctl）。
+        doctorInFlight = true
+        lastRefreshAt = Date()
         doctorQueue.async { [weak self] in
             guard let self else { return }
             let vc = self.computeVersionCheck()   // G-05：启动握手一次
             let outcome = self.runDoctor()
             DispatchQueue.main.async {
                 self.cliVersionCheck = vc
+                self.doctorInFlight = false
                 self.apply(outcome)
             }
         }

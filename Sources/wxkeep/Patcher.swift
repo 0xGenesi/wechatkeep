@@ -168,6 +168,12 @@ struct Patcher {
         auditSink: ((SiteAudit) -> Void)? = nil
     ) throws -> [EntryOutcome] {
         guard !entries.isEmpty else { throw PatchError.noArchMatched }
+        // 150 轮 P2：bundle 内符号链接门（防御纵深）——原位定点写跟随链接
+        // 出 bundle；Engine 链路上 Backup.make 已先设门，此处拦住不经备份
+        // 的直接调用。dryRun/inspect 只读不设。
+        if !dryRun {
+            try WeChatApp.guardBinaryInsideBundle(binary)
+        }
         // Dry runs must not require write access (root-owned bundles).
         let handle: FileHandle
         do {

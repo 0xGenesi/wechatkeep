@@ -160,3 +160,52 @@ extension BackupTests {
         }
     }
 }
+
+// MARK: - 150 轮回归锁：bundle 内符号链接门
+
+extension BackupTests {
+    /// Contents 子树内符号链接：真实路径出 bundle / 形状漂移都要拒；
+    /// 真实文件与裸文件（无 .app 祖先）放行。守护两条越界面：
+    /// copyItem 外泄复制 + 原位写偏向（Backup.make 与 Patcher.patch 双门）。
+    @Test func symlinkEscapeInsideBundleIsRefused() throws {
+        let fm = FileManager.default
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wxkeep-symlinkgate-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(
+            at: root.appendingPathComponent("Fake.app/Contents/MacOS"),
+            withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let outside = root.appendingPathComponent("outside.bin")
+        try Data(repeating: 0, count: 16).write(to: outside)
+        let main = root.appendingPathComponent("Fake.app/Contents/MacOS/WeChat")
+        try Data(repeating: 0, count: 16).write(to: main)
+        // 真实文件在位 → 放行（祖先 /var→/private/var 别名不得误伤）
+        try WeChatApp.guardBinaryInsideBundle(main)
+        // 链接出 bundle → 拒
+        try? fm.removeItem(at: main)
+        try fm.createSymbolicLink(at: main, withDestinationURL: outside)
+        #expect(throws: (any Error).self) {
+            try WeChatApp.guardBinaryInsideBundle(main)
+        }
+        // 链接回 bundle 内另一文件（形状漂移：realBinary 尾部 ≠ 原相对路径）→ 拒
+        let sibling = root.appendingPathComponent("Fake.app/Contents/MacOS/Other")
+        try Data(repeating: 0, count: 16).write(to: sibling)
+        try? fm.removeItem(at: main)
+        try fm.createSymbolicLink(at: main, withDestinationURL: sibling)
+        #expect(throws: (any Error).self) {
+            try WeChatApp.guardBinaryInsideBundle(main)
+        }
+        // 裸文件（无 .app 祖先——测试夹具常态）→ 门自跳过
+        try WeChatApp.guardBinaryInsideBundle(outside)
+        // Backup.make：真实文件备份成功；出 bundle 链接 fail-closed
+        try? fm.removeItem(at: main)
+        try Data(repeating: 0, count: 16).write(to: main)
+        let bak = try Backup.make(binary: main, userData: root)
+        #expect(fm.fileExists(atPath: bak.path))
+        try? fm.removeItem(at: main)
+        try fm.createSymbolicLink(at: main, withDestinationURL: outside)
+        #expect(throws: (any Error).self) {
+            try Backup.make(binary: main, userData: root)
+        }
+    }
+}

@@ -477,6 +477,14 @@ static int arm64_prologue_relocatable(const uint8_t *p, size_t n) {
         if ((w & 0xFF000000u) == 0x54000000u) return 0;   // b.cond（imm19 PC 相对）
         if ((w & 0xFF000000u) == 0x98000000u) return 0;   // LDRSW literal
         if ((w & 0xFF000000u) == 0xD8000000u) return 0;   // PRFM literal
+        // 150 轮补门（四路深审 P2）：SIMD/FP literal 族漏网——LDR (literal)
+        // 的 V=1 侧（S/D/Q 寄存器，0x1C/0x5C/0x9C/0xDC 四个首字节）与 V=0
+        // 侧同是 imm19 PC 相对编码，换址重放即读错常量池位置（FP 寄存器
+        // 进错值 = parse 语义破坏）。0x3F000000 只留 bits[29:24]：V=1 族
+        // 四首字节与该值全同（0x1C&0x3F=0x5C&0x3F=0x9C&0x3F=0xDC&0x3F=0x1C）。
+        // 反证：现役行首字节 F8/FF/F6/F4/FD 与零填充向量均不含 0x1C 形
+        //（w&0x3F==0x1C），零误拒；0xDC 在 ARMv8 为未分配编码，宁拒不挂。
+        if ((w & 0x3F000000u) == 0x1C000000u) return 0;   // SIMD/FP literal（S/D/Q）
         // 111 轮补门（审计 P1）：寄存器间接跳转族（BR/BLR/RET 及 PAC 变体
         // 全在 0xD6 首字节）与陷阱/系统空间（0xD4=HLT/BRK/DCPS、
         // 0xD5=MSR/SYS/AT/TLBI——hint/NOP 误拒按「宁拒不挂」接受）。
@@ -5406,7 +5414,10 @@ int wxkeep_runtime_test_last_key(char *out, int cap) {
     if (g_clone_last_key_len <= 0) return 0;
     int n = g_clone_last_key_len < cap ? g_clone_last_key_len : cap;
     memcpy(out, g_clone_last_key, n);
-    if (n < cap) out[n] = 0;
+    // 150 轮 P3（四路深审）：cap==len 时 out 无终止符——cString 语义消费者
+    // 越界读。cap>0 恒落 NUL（牺牲 1 字节换消费面安全；生产路径 [65] 缓冲
+    // 恒落 NUL 不变，141 轮 P1 语义保持）。
+    if (cap > 0) out[n < cap ? n : cap - 1] = 0;
     return g_clone_last_key_len;
 }
 

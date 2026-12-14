@@ -393,9 +393,26 @@ struct Config {
         // （我们造的链，归还安全）；② userData 规范位子树内的既有目录
         // （142/148 卫生语义）。域外既有目录不动（所有权是文件系统既有
         // 事实，工具无权改写）。
-        if !preExisting || target.standardizedFileURL.path.hasPrefix(userDataURL.path) {
+        // 150 轮 P3：前缀比较补路径边界——裸 hasPrefix 会把兄弟目录
+        //（userData=…/wxkeep 时，…/wxkeepnote/…）判成「域内」对既有目录树
+        // chown -R（恰好违反上面自己写的「域外既有目录不动」不变量）。
+        // 归一化后按「相等或带分隔符前缀」判定。
+        if chownDomainCovers(target.path, userDataPath: userDataURL.path,
+                             preExisting: preExisting) {
             RealUser.chownToRealUser(target)
         }
+    }
+
+    /// chown 收域判定（150 轮抽出门便测，对齐 sudoCwdRefusal 先例）：
+    /// ① 本次新建（我们造的链，归还安全）；② userData 规范位子树内的
+    /// 既有目录。域外既有目录不动（所有权是文件系统既有事实）。边界按
+    /// 「相等或带分隔符前缀」——裸 hasPrefix 会把兄弟目录判成域内。
+    static func chownDomainCovers(_ targetPath: String, userDataPath: String,
+                                  preExisting: Bool) -> Bool {
+        if !preExisting { return true }
+        let t = URL(fileURLWithPath: targetPath).standardizedFileURL.path
+        let u = URL(fileURLWithPath: userDataPath).standardizedFileURL.path
+        return t == u || t.hasPrefix(u + "/")
     }
 
     /// sudo-cwd 拒载的纯判定（144 轮抽出门便测）：仅当「未显式指定 + root +

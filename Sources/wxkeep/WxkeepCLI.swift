@@ -2183,7 +2183,11 @@ extension Wxkeep {
                     try SafeWrite.overwrite(data, to: main)
                 } catch {
                     Wxkeep.printPermissionHintIfTCC(error)
-                    closeJournalIfClean()   // R-3：注入失败/原子替换失败=零目标字节
+                    // R-3：注入失败/原子替换失败=零目标字节。150 轮起此前提
+                    // 由 SafeWrite 排序保证（权限先于 rename——旧默认分支
+                    // rename 后 chmod 抛错时 main 已被替换，本臂收口 journal
+                    // = 证据自毁）。
+                    closeJournalIfClean()
                     throw error
                 }
                 // 写盘后重读验证（2026-09-18 事故防线：LC 必须真的在场，
@@ -2588,10 +2592,29 @@ extension Wxkeep {
                     if lcWasPresent, let backup {
                         let restored = (try? SafeWrite.overwrite(Data(contentsOf: backup), to: main)) != nil
                         if restored {
-                            PatchJournal.complete()   // 已回到一致的安装态，无未竟事务
+                            // 150 轮 P2（135 兜底臂的尸体态收口）：doctor 按
+                            // mixedLC 送来的 interrupted-install 尸体（LC 在场 +
+                            // runtime dylib 缺失——install 死在拷贝步之前）在
+                            // 此回滚后仍是必崩态：dyld 找不到 LC 指向的 dylib，
+                            // 启动即 abort。旧文案在此谎称「微信可正常启动」
+                            // 且处方「重试 remove」对跳板还原失败类 100% 复现
+                            // 同败（同一 hooks 行缺口）。按 dylib 在场性分报：
+                            // 常规安装态回滚 = 可启动（旧语义保持）；尸体态
+                            // = 如实告知必崩 + 只给能收敛的手工出路。
+                            let dylibPresent = FileManager.default.fileExists(
+                                atPath: RuntimeCommand.frameworkDylibURL(options.app).path)
+                            PatchJournal.complete()   // 无自动可收口事务——状态确定，证据按字节态由 doctor 判读
+                            if dylibPresent {
+                                throw ValidationError(
+                                    "entry-slot 还原失败（\(error.localizedDescription)）——主程序已回滚，runtime 保持安装态。\n"
+                                    + "微信可正常启动；排查后重试 `wxkeep runtime remove`。")
+                            }
                             throw ValidationError(
-                                "entry-slot 还原失败（\(error.localizedDescription)）——主程序已回滚，runtime 保持安装态。\n"
-                                + "微信可正常启动；排查后重试 `wxkeep runtime remove`。")
+                                "entry-slot 还原失败（\(error.localizedDescription)）——主程序已回滚（LC 在场），"
+                                + "但 runtime dylib 不在场（中断安装的尸体态）：dyld 启动即崩，微信当前不可启动。\n"
+                                + "出路：把 Contents/Resources/ 下最老的 wxkeep-bak-*（安装期 pristine 备份）整份复制回 "
+                                + "wechat.dylib，再重跑 `wxkeep runtime remove`——跳板随 pristine 体消失，"
+                                + "remove 将走干净路径收敛（LC 移除 + 重签）。或重装官方微信换回纯净体。")
                         }
                         print("⚠️ 主程序回滚失败——手工恢复: \(backup.path) → \(main.path)")
                         print("   恢复前勿启动微信（LC 已移除而入口跳板残留 = 撤回解析即崩）。")

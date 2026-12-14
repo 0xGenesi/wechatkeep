@@ -223,6 +223,23 @@ MUTATIONS = [
      "            try fm.setAttributes([.posixPermissions: perms], ofItemAtPath: tmp.path)",
      "            if false { try fm.setAttributes([.posixPermissions: perms], ofItemAtPath: tmp.path) }",
      "机密件 0600 前置 chmod 摘除（rename 后窗口复活——dbkeys.json 明文密钥 0644 落盘）"),
+    # M30：Manifest D-6 斜杠归一摘除——`\/` 的斜杠字节被吞（149 首版事故
+    # 复刻：{"a":"x\/y"}→{"a":"xy"}，canonicalDataKeepsSlashBytes 字节锁杀）。
+    ("M30", "Sources/wxkeep/Manifest.swift",
+     r"""                    if c == "/" {
+                        out.append(b)                 // \/ → /（只剥反斜杠）
+                    } else {""",
+     """                    if c == "/" {
+                        // mutated: 斜杠字节吞掉（149 首版事故形态）
+                    } else {""",
+     "斜杠归一摘除（\\/ 的斜杠字节被吞——149 首版事故复刻，canonical 碰撞投影复活）"),
+    # M31：Doctor binaryHasNativeSlice 的 fat 遍历命中臂摘除——fat 构建单
+    # 架构 target 恒报假 protected/no-native-entry（149 lane1 P1 的 149 修复
+    # 失去杀面=doctor 假 verdict 复活；DoctorTests executingSlice 四支杀）。
+    ("M31", "Sources/wxkeep/Doctor.swift",
+     "                if cputype == native { return true }",
+     "                if false && cputype == native { return true }",
+     "fat 切片遍历命中臂摘除（executingSliceStates 假 verdict 复活）"),
 ]
 
 
@@ -333,6 +350,29 @@ def heal_and_abort_if_leaked():
     sys.exit(2)
 
 
+def baseline_green():
+    """150 轮 P1：基线绿预检——环境/树故障（工具链坏、工作树本来就红、
+    TestingMacros 缺失、SwiftPM 缓存坏）会让 swift test 起步即败 → rc!=0
+    → 每个变异被记 KILLED = 杀灭率假 100%（比假存活更具欺骗性的假信号；
+    哨兵/锚点护栏只防泄漏与漂移，不防环境坏）。无变异基线必须先绿，否则
+    如实拒跑；基线耗时同时打印——各变异运行时长骤降时优先怀疑跑回了
+    缓存二进制（2026-10-20 楔死事故的判读参照）。"""
+    import time
+    scratch = tempfile.mkdtemp(prefix="mut-scratch-BASELINE-")
+    t0 = time.monotonic()
+    rc, out, wedge = run_tests(scratch)
+    dt = time.monotonic() - t0
+    shutil.rmtree(scratch, ignore_errors=True)
+    if wedge or rc != 0:
+        tail = "\n".join(out.strip().splitlines()[-15:]) if out else "(无输出)"
+        print("⚠️ 基线测试不绿（rc=%s，%.0f s，wedge=%s）——变异判读不可信，拒跑。\n"
+              "先让 `make test` 全绿/修环境，再跑 mutation_test。\n%s"
+              % (rc, dt, wedge, tail))
+        sys.exit(2)
+    print(f"基线绿（{dt:.0f} s）——杀灭判读自此可信；各变异时长骤降=疑回缓存")
+    return dt
+
+
 def main():
     heal_and_abort_if_leaked()
     wanted = set(sys.argv[1:])
@@ -345,6 +385,9 @@ def main():
             print(f"未知变异 ID: {', '.join(sorted(unknown))}。"
                   f"可用: {', '.join(sorted(known))}", file=sys.stderr)
             sys.exit(2)
+        # 定向重跑单锚时基线全量太贵——仍必跑（判读前提），但不受 wanted
+        # 过滤影响：基线绿才允许任何杀灭计读。
+    baseline_green()
     results = []
     sentinel_live = []   # (mid, path, old, new) 已 apply 的活跃变异
     for mid, path, old, new, desc in MUTATIONS:

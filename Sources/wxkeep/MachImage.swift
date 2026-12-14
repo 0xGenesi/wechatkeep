@@ -173,9 +173,13 @@ struct MachImage {
     func offsets(of pattern: Data, in sectionName: String) throws -> [Int] {
         let s = try section(sectionName)
         let start = s.offset
-        // 病态节头（size 超 Int 表示域）按文件尾收敛而非强转 trap。
-        let size = s.size <= UInt64(Int.max) ? Int(s.size) : 0
-        let end = min(start + size, data.count)
+        // 病态节头（size 超 Int 表示域）按文件尾收敛而非强转 trap；
+        // 150 轮 P3（L3⑤ 家族扫尾）：start+size 的 Int 加法在 size 落于
+        // (Int.max−offset, Int.max] 时 trap——改减法式（L3⑤ 同款）。
+        let avail = data.count - start
+        guard avail > 0 else { return [] }
+        let size = s.size <= UInt64(avail) ? Int(s.size) : avail
+        let end = start + size
         var out: [Int] = []
         var searchStart = start
         while searchStart + pattern.count <= end {

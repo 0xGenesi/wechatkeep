@@ -33,18 +33,13 @@ final class ManifestTests {
     }
 
     @Test func verifyRoundtripAndTamperDetection() throws {
-        // 1) 正常签名 → verified
-        let (dir, _, _, cleanup) = try makeSignedDir()
+        // 1) 正常签名 → verified（150 轮：正路径断言补上——此前注释承诺
+        //    了 roundtrip 但从未断言，占位废码让后续维护者误判已锁）
+        let (dir, pubB64, _, cleanup) = try makeSignedDir()
         defer { cleanup() }
+        #expect(Manifest.verify(directory: dir, publicKeyB64: pubB64) == .verified,
+                "自产签名 + 同钥公钥必须 verified（名实对齐）")
         let manifestURL = dir.appendingPathComponent("manifest.json")
-        let sigText = try String(contentsOf: dir.appendingPathComponent("manifest.sig"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-        let pubB64 = try String(contentsOf: dir.appendingPathComponent("manifest.sig"), encoding: .utf8) // placeholder, replaced below
-
-        // 公钥从 fixture 外注入（重算一遍以拿到 pubB64）
-        _ = pubB64
-        // 重新生成确定性路径：直接再走一次 makeSignedDir 的逻辑太绕——改为读取签名时同目录存的公钥副本
-        // （makeSignedDir 未落盘公钥；此处改用目录内一致性验证的既有 API + 注入点）
-        // 简化：直接构造 LoadedManifest + CryptoKit 校验 canonicalData 的确定性
         let loaded = try JSONDecoder().decode(Manifest.LoadedManifest.self, from: Data(contentsOf: manifestURL))
         let canonical = Manifest.canonicalData(loaded)
         #expect(canonical != nil)
@@ -63,7 +58,6 @@ final class ManifestTests {
         try #"{"files":{}}"#.write(to: empty.appendingPathComponent("manifest.json"), atomically: true, encoding: .utf8)
         if case .invalid = Manifest.verify(directory: empty) { #expect(Bool(true)) }
         else { Issue.record("manifest without sig must be invalid") }
-        _ = sigText
     }
 
     /// 5) verifyCollecting（141 轮 P1-2 免竞窗变体）：verified 携带的字节

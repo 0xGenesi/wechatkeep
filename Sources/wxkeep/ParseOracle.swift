@@ -919,8 +919,13 @@ enum ParseOracle {
             }
             guard let addr = stubsAddr, let size = stubsSize,
                   nsyms > 0, indirectCount > 0 else { return nil }
+            // 150 轮 P3（L3⑤ 家族扫尾）：病态节头 size 超 Int 表示域时
+            // Int(size) 强转 SIGTRAP——worker 崩溃被父进程误报 workerCrashed
+            //（111 轮「损坏输入干净拒绝」合同）。按文件界收敛，indirectOff
+            // +4*i 的加法随之天然界内（i ≤ raw.count/4）。
+            let stubCount = size <= UInt64(Int.max) ? Int(size) / 12 : raw.count / 4
             var out: [(UInt64, String)] = []
-            for i in 0..<Int(size) / 12 {
+            for i in 0..<stubCount {
                 let idxPos = indirectOff + 4 * i
                 guard idxPos + 4 <= raw.count else { break }
                 let idx = u32(idxPos)

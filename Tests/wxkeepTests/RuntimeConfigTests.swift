@@ -150,41 +150,47 @@ struct RuntimeConfigTests {
     /// hook_off 必为 FUNCTION_STARTS 起点、切片 UUID 与行一致、距离=到
     /// 下一函数起点）。
     @Test func knownHooksFuncSizeContract() {
+        // 150 轮 SSOT 收敛（150 轮四路深审 P3）：分代/全集构建名单点维护，
+        // 行数断言派生自集合（此前 5 处散布数字随每次 day-0 手工同步）。
+        // gen5 = 4.2.1 线（145 轮 270601/604/605 + 150 轮 270641-645/270688-690）。
+        let gen5Builds: Set<String> = ["270601", "270604", "270605",
+                                       "270641", "270642", "270643", "270644",
+                                       "270645", "270688", "270689", "270690"]
+        let gen4Builds: Set<String> = ["270389", "270390"]
         let gated = RuntimeConfig.knownHooks.filter { $0.func_size != nil }
-        #expect(gated.count == 64, "本地有 pristine 切片的 32 构建 × 双架构应全带门")
+        #expect(gated.count == 80, "本地有 pristine 切片的 40 构建 × 双架构应全带门")
         let inRange = gated.allSatisfy { row in
             let v = row.func_size!
             return v > 0 && v <= 1 << 21
         }
         #expect(inRange, "C 侧 func_size 门值域（0, 2MB]")
         // 分代家族锁：主代值恒定；gen4 变代值只许出现在 270389/270390；
-        // gen5 变代值只许出现在 270601/270604/270605（4.2.1 线）
+        // gen5 变代值只许出现在 4.2.1 线
         let x64 = gated.filter { $0.arch == "x86_64" }
         let arm64 = gated.filter { $0.arch == "arm64" }
-        let mainGen = gated.filter { !["270389", "270390", "270601", "270604", "270605"].contains($0.build) }
-        let gen4 = gated.filter { $0.build == "270389" || $0.build == "270390" }
-        let gen5 = gated.filter { ["270601", "270604", "270605"].contains($0.build) }
+        let mainGen = gated.filter { !gen4Builds.contains($0.build) && !gen5Builds.contains($0.build) }
+        let gen4 = gated.filter { gen4Builds.contains($0.build) }
+        let gen5 = gated.filter { gen5Builds.contains($0.build) }
         #expect(mainGen.allSatisfy { $0.func_size == ($0.arch == "x86_64" ? 5216 : 4380) })
         #expect(gen4.allSatisfy { $0.func_size == ($0.arch == "x86_64" ? 5184 : 4452) })
         #expect(gen5.allSatisfy { $0.func_size == ($0.arch == "x86_64" ? 3472 : 2608) })
         // gen5 x64 序言变代锁（叶子化：push r13/r15 消失）
         #expect(gen5.filter { $0.arch == "x86_64" }.allSatisfy {
             $0.expected == "554889E54157415641545348" })
-        #expect(x64.count == 32 && arm64.count == 32)
+        #expect(x64.count == 40 && arm64.count == 40)
         let builds = Set(gated.map { row in row.build })
-        let want: Set<String> = ["270094", "270097", "270099",
-                                 "270100", "270101", "270102",
-                                 "270131", "270132", "270133", "270134", "270135",
-                                 // 4.2.0 线（123 轮补齐；270347 无归档=CDN 缺口；
-                                 // 270352 于 135 轮补齐；270353+270385-389 于
-                                 // 139 轮补齐；270390 于 143 轮补齐）
-                                 "270340", "270341", "270342", "270343", "270344",
-                                 "270345", "270346", "270348", "270349",
-                                 "270350", "270351", "270352",
-                                 "270353", "270385", "270386", "270387", "270389",
-                                 "270390",
-                                 // 4.2.1 线（145 轮 day-0，gen5 代；270605 于 149 轮补齐）
-                                 "270601", "270604", "270605"]
+        let want = Set(["270094", "270097", "270099",
+                        "270100", "270101", "270102",
+                        "270131", "270132", "270133", "270134", "270135",
+                        // 4.2.0 线（123 轮补齐；270347 无归档=CDN 缺口；
+                        // 270352 于 135 轮补齐；270353+270385-389 于
+                        // 139 轮补齐；270390 于 143 轮补齐）
+                        "270340", "270341", "270342", "270343", "270344",
+                        "270345", "270346", "270348", "270349",
+                        "270350", "270351", "270352",
+                        "270353", "270385", "270386", "270387", "270389",
+                        "270390"])
+            .union(gen5Builds)   // 4.2.1 线（145/150 轮 day-0，SSOT 单点）
         #expect(builds == want)
     }
 
@@ -231,11 +237,11 @@ struct RuntimeConfigTests {
 
     @Test func knownHooksTableContract() {
         let rows = RuntimeConfig.knownHooks
-        #expect(rows.count == 86, "4.1.15 全家族（除未发布 270087/092）+ 270131-135 + 4.2.0 线 270340-353+270385-390（139 轮五构建+143 轮 270390）+ 4.2.1 线 270601/270604（145 轮 gen5 day-0）+ 270605（149 轮）× 双架构")
+        #expect(rows.count == 102, "4.1.15 全家族（除未发布 270087/092）+ 270131-135 + 4.2.0 线 270340-353+270385-390 + 4.2.1 线 270601/604/605（145/149 轮）+ 270641-645/270688-690（150 轮 day-0 批量）× 双架构")
         // 每构建恰好双架构各一行
         var byBuild: [String: Set<String>] = [:]
         for row in rows { byBuild[row.build, default: []].insert(row.arch) }
-        #expect(byBuild.count == 43)
+        #expect(byBuild.count == 51)
         #expect(byBuild.values.allSatisfy { $0 == ["x86_64", "arm64"] })
         // UUID 唯一 + 形制（dylib uuid_str_valid：36 字符连字符小写 hex）
         let uuids = rows.map(\.uuid)
@@ -771,5 +777,46 @@ extension RuntimeConfigTests {
         #expect((merged?["clone_rd_x2ctx_head"] as? String) == "080040F9280300B4090140F92A0D0012")
         _ = row  // 保持命名一致性
         _ = dict
+    }
+}
+
+// MARK: - 150 轮回归锁：catalog ↔ knownHooks 配对不变量
+
+extension RuntimeConfigTests {
+    /// 自动定位入目（update-data/watcher）使「catalog 先入、hooks 行后补」
+    /// 的 day-0 窗口常态化——窗口内 399 测全绿，该构建 runtime hook 永不
+    /// 武装，唯一检出面被后置到装机 doctor（149 lane4 P2 同根因）。本锁：
+    /// hooks 机制范围（270084 起，㉙ 定案「4.1.15 家族口径」）内的 catalog
+    /// 构建，revoke 面带 arm64 条目者必须有 hooks 行（双架构对称由
+    /// knownHooksTableContract 另锁）。豁免清单为空——未来合法缺口必须
+    /// 在此具名 + 说明理由，不许静默漂移。
+    @Test func catalogArm64RevokeBuildsAllHaveHooksRows() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: repoRoot.appendingPathComponent("config.json"))
+        let catalog = try Config(data: data, origin: "test").versions
+        let hookBuilds = Set(RuntimeConfig.knownHooks.map(\.build))
+        // 豁免清单（空 = 无豁免；新豁免必须带理由注释）
+        let exempt: Set<String> = []
+        let missing = catalog.filter { entry in
+            guard let n = Int(entry.version), n >= 270084, !exempt.contains(entry.version)
+            else { return false }
+            return entry.targets.contains { target in
+                target.identifier == "revoke"
+                    && target.entries.contains { $0.arch == .arm64 }
+            }
+        }.map(\.version).filter { !hookBuilds.contains($0) }
+        #expect(missing.isEmpty)
+        if !missing.isEmpty {
+            Issue.record("revoke 面带 arm64 的 270084+ 构建缺 hooks 行（day-0 须同轮补）：\(missing.joined(separator: ", "))")
+        }
+        // 反向：hooks 表不得有 catalog 之外孤儿行（148 轮 archIdx 形态
+        // 教训的配对面：行领先数据 = 无人可武装的幽灵行）。
+        let catalogBuilds = Set(catalog.map(\.version))
+        let orphans = hookBuilds.subtracting(catalogBuilds).sorted()
+        #expect(orphans.isEmpty)
+        if !orphans.isEmpty {
+            Issue.record("hooks 行不在 catalog（孤儿行）: \(orphans.joined(separator: ", "))")
+        }
     }
 }

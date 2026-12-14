@@ -12,7 +12,7 @@ sign_manifest.py — 生成并签署发布清单（供应链防篡改，RecallKe
 
 客户端校验：`wxkeep manifest`（CryptoKit Ed25519，公钥内嵌于二进制 + keys/release.pub）
 """
-import argparse, base64, hashlib, json, subprocess, sys, tempfile, os, time, re
+import argparse, base64, hashlib, json, shutil, subprocess, sys, tempfile, os, time, re
 
 PROTECTED = [
     "config.json",
@@ -62,12 +62,16 @@ def sign_with_key(pem_path: str, message: bytes) -> bytes:
         from nacl.signing import SigningKey
         return SigningKey(load_seed(pem_path)).sign(message).signature
     except ImportError:
+        # 150 轮 P3（供应链卫生）：openssl 承载 -inkey 原钥——解析即回显
+        # + OPENSSL_BIN 覆写（对齐 sign_manifest_openssl.py 同名修复）。
+        openssl = os.environ.get("OPENSSL_BIN") or shutil.which("openssl") or "openssl"
+        print(f"openssl: {openssl}", file=sys.stderr)
         with tempfile.NamedTemporaryFile(delete=False) as tf:
             tf.write(message)
             payload = tf.name
         try:
             return subprocess.run(
-                ['openssl', 'pkeyutl', '-sign', '-inkey', pem_path, '-rawin', '-in', payload],
+                [openssl, 'pkeyutl', '-sign', '-inkey', pem_path, '-rawin', '-in', payload],
                 capture_output=True, check=True).stdout
         finally:
             os.unlink(payload)
@@ -94,11 +98,11 @@ def verify_with_key(pem_path: str, message: bytes, signature: bytes):
             pubf = os.path.join(td, 'pub.pem')
             open(payload, 'wb').write(message)
             open(sigf, 'wb').write(signature)
-            if subprocess.run(['openssl', 'pkey', '-in', pem_path,
+            if subprocess.run([OPENSSL_FALLBACK, 'pkey', '-in', pem_path,
                                '-pubout', '-out', pubf],
                               capture_output=True).returncode != 0:
                 return None
-            r = subprocess.run(['openssl', 'pkeyutl', '-verify', '-pubin',
+            r = subprocess.run([OPENSSL_FALLBACK, 'pkeyutl', '-verify', '-pubin',
                                 '-inkey', pubf, '-rawin', '-in', payload,
                                 '-sigfile', sigf], capture_output=True)
             if r.returncode == 0:
