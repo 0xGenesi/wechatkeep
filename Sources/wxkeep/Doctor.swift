@@ -86,6 +86,11 @@ struct Doctor {
             case nextCommand = "next_command"
             case runtimeInjected = "runtime_injected"
             case runtimeHookArmed = "runtime_hook_armed"
+            // 151 轮（lane4 P2 复核坐实）：146 轮 C-02 加入的 dyld 必崩混合态
+            // 此前漏登记 CodingKeys——显式枚举下合成编码器直接跳过该属性，
+            // doctor --json 永不含 runtime_lc_mixed（退出码合同条件之一却无
+            // 机读位；142 轮 P2 立规「入 JSON 合同」漏了同类第三例）。
+            case runtimeLcMixed = "runtime_lc_mixed"
             case updateGuard = "update_guard"
             case privacyGuard = "privacy_guard"
             case updateGuardRewritten = "update_guard_rewritten"

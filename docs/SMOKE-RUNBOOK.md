@@ -9,10 +9,10 @@
     wxkeep doctor              # overall=protected / hook=已武装
     wxkeep runtime status      # mr2=hook-armed；dylib 版本行 ✓（见下方红线）
 
-> **141 轮红线（前置新增）**：`runtime status` 的 **dylib 版本行**必须显示
-> `= 0.2.19 ✓（与 CLI 同版）`。显示「无自标识串（141 轮前旧件）」或任何
-> ≠ 当前 CLI 的版本 = **在役 dylib 含 keyctor 崩溃面（140 续③ 真机
-> SIGSEGV 事故件）**——先重装再开实验：
+> **141 轮红线（前置新增；151 轮改相对表述）**：`runtime status` 的 **dylib
+> 版本行**必须显示 `= <wxkeep --version 输出值> ✓（与 CLI 同版）`。显示
+> 「无自标识串（141 轮前旧件）」或任何 ≠ 当前 CLI 的版本 = **在役 dylib
+> 含 keyctor 崩溃面（140 续③ 真机 SIGSEGV 事故件）**——先重装再开实验：
 >
 >     wxkeep runtime remove && wxkeep runtime install   # 重装后重启微信
 >     wxkeep runtime clone on                            # 再开实验开关
@@ -20,17 +20,17 @@
 > `runtime install` 本身也会按版本自标识拒装旧件（141 轮装面版本门）；
 > `runtime clone on` 对旧件在役会 ⚠️ 告警——两道门都别绕过。
 >
-> **源码用户二进制路径红线**：brew 在役 CLI 是 0.2.17（141 轮前的旧件，
-> **自身没有版本门也不认识新 dylib 串**）——`sudo wxkeep …` 会静默用旧
+> **源码用户二进制路径红线**：brew 在役 CLI 落后仓库构建时（旧件自身
+> 没有版本门也不认识新 dylib 串）——`sudo wxkeep …` 会静默用旧
 > CLI 装新 dylib（或用旧数据行装机）。装面一律用仓库构建件：
 >
 >     cd ~/dev/github/wechatkeep
 >     sudo .build/release/wxkeep runtime remove
 >     sudo .build/release/wxkeep runtime install
 >
-> 0.2.19 发版（tag + tap bump）后 `brew upgrade wxkeep` 才换回 `wxkeep`
-> 短命令。装完用 `wxkeep runtime status`（**同一路径的 0.2.19 CLI**）核对
-> dylib 版本行 = 0.2.19 ✓ 再进主冒烟。
+> 发版（tag + tap bump）且 `brew upgrade wxkeep` 追平后，才换回 `wxkeep`
+> 短命令。装完用 `wxkeep runtime status`（**同一路径的仓库构建 CLI**）核对
+> dylib 版本行与 CLI 同版 ✓ 再进主冒烟。
 
 ## 主冒烟（约 5 分钟）
 

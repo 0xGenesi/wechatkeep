@@ -16,7 +16,8 @@
 3. `runtime install` 已内置探针门（blocked 默认中止，--force 逃逸）；
    `runtime probe` 可独立运行。判定语义：既有签名页存在可写化路径
    （mprotect 直写或 vm_remap COW）才算可武装——MAP_JIT 新区可写不算。
-   探针件随 release 分发（exe 同目录/`../libexec`/`.build` 搜索序）；
+   探针件随**源码构建/brew libexec** 分发（exe 同目录/`../libexec`/`.build` 搜索序——
+   源码-only 发版后无二进制资产面）；
    缺件=跳过+提示，向后兼容。
 
 

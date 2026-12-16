@@ -14,6 +14,13 @@ sign_manifest.py — 生成并签署发布清单（供应链防篡改，RecallKe
 """
 import argparse, base64, hashlib, json, shutil, subprocess, sys, tempfile, os, time, re
 
+# openssl 可执行解析单点（151 轮 P2：verify_with_key 的 openssl 回落分支
+# 此前引用了从未定义的 OPENSSL_FALLBACK——无 PyNaCl 的机器上幂等门
+# NameError 裸崩，而该分支的设计语义恰是「验证器不可用 → verdict=None
+# → 保守重签」（146 轮 T-13）。命名与 sign_manifest_openssl.py 的
+# OPENSSL_BIN 覆写面同源。）
+OPENSSL_FALLBACK = os.environ.get("OPENSSL_BIN") or shutil.which("openssl") or "openssl"
+
 PROTECTED = [
     "config.json",
     "signatures.json",
@@ -164,7 +171,24 @@ def main():
     # 146 安装面：min_cli 进清单（可选键，旧 CLI 解码缺省 nil——向后兼容）。
     # 与 Swift LoadedManifest.minCli / tools 侧 canonical 三方对齐。
     manifest['min_cli'] = min_cli
-    canonical = canonical_bytes(manifest)
+    # 151 轮（lane1 F-1/F-2 复核拍板）：**签名域 = base 三键投影**
+    # （schema/files/generated_at，不含 min_cli 等元数据键）。此前对全键
+    # canonical 签名，两个结构性后果：
+    #   a) ≤0.2.19 CLI（无 min_cli 字段、无 base 回退）对现役清单恒
+    #      invalid = 假篡改指控 + update-data OTA 通道对该人群永久断裂
+    #      （149 lane2 只救了新 CLI 侧，旧 CLI 是已发布二进制无从修）；
+    #   b) 下一个可选键出现时全键签名会在**全部**现役 CLI 上整代复发
+    #      同款假篡改（F-2）。
+    # base 签名对两代 CLI 同时成立：旧 CLI 的 canonical 恰等于 base（直验
+    # 过）；新 CLI 现役投影失败 → 149 轮 base 回退（过 = 真实清单含未知
+    # 可选键）。files 哈希/schema/generated_at 全在 base 内——完整性零
+    # 放松；min_cli 是文档化的建议性字段（KEY-ROTATION §8），出签名域
+    # 正是「未签名建议字段」既有结论的兑现。
+    canonical = canonical_bytes({
+        'schema': manifest['schema'],
+        'generated_at': manifest['generated_at'],
+        'files': manifest['files'],
+    })
 
     try:
         sig = sign_with_key(args.key, canonical)
@@ -193,7 +217,13 @@ def main():
             verdict = None
             try:
                 old_sig = base64.standard_b64decode(open(sig_path).read().strip())
-                verdict = verify_with_key(args.key, canonical_bytes(cur), old_sig)
+                # 151 轮：幂等门对 base 投影复核（与签名域同域——151 轮起
+                # 签名对 base 三键；对全键 cur 复核会恒 False 造成重签循环）
+                verdict = verify_with_key(args.key, canonical_bytes({
+                    'schema': cur.get('schema'),
+                    'generated_at': cur.get('generated_at'),
+                    'files': cur.get('files'),
+                }), old_sig)
             except (OSError, ValueError):
                 verdict = False   # sig 缺失/不可读/非法 base64 → 重签
             if verdict is True:

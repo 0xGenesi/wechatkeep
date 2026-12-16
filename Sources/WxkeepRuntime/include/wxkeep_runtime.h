@@ -99,7 +99,9 @@ void wxkeep_runtime_test_clone_pool_stats(int *drops, int *gaps,
                                           unsigned long long *full_consumed,
                                           unsigned long long *full_ticket);
 // V3-M2-R4 写点捕获缝：合成向量（候选 B 形态）直接驱动 clone_hook_body，
-// 返回捕获对象数。content_bytes = 合成 content 字节数（≤1MB）。
+// 返回单事件处理结果（1=入池 / 0=跳过 / -1=行拒绝；151 轮 lane3 勘误：
+// 旧注释「返回捕获对象数」与实现不符——本缝按事件返回，捕获累计看
+// objcaps 出参）。content_bytes = 合成 content 字节数（≤1MB 预算）。
 int wxkeep_runtime_test_clone_rows(unsigned long long content_bytes,
                                    int *rows, int *skips, int *objcaps);
 // V3-M2-R5 配对缝：配对完整记录数（XML 暂存 → 写点消费）。clear_pending
@@ -134,7 +136,7 @@ void wxkeep_runtime_test_set_lu(unsigned long long svc,
 // dylib 版本自标识读回（141 轮）：返回 "WXKEEP_DYLIB_VERSION=<semver>"
 // 串——与 CLI 版本常量的契约锁断言面。
 const char *wxkeep_runtime_test_dylib_version(void);
-// R6 接线缝：最近一次 key 快照读回（返回长度，0=无）。
+// R6 接线缝：最近一次 key 快照读回（返回长度，0=无；cap<=0/out==NULL=-1 拒绝——151 轮 lane3：负 cap 曾致 NUL 落点负下标越界写）。
 int wxkeep_runtime_test_last_key(char *out, int cap);
 // R6 接线缝：证据计数读回（clhit/clmissq/clget/clinner/clkey/直调次数）。
 void wxkeep_runtime_test_clone_rd_counts(int *hits, int *misses, int *gets,

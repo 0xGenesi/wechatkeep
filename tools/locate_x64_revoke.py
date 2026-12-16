@@ -123,10 +123,20 @@ def main():
         if rev is None:
             rev = {'identifier': 'revoke', 'binary': 'Contents/Resources/wechat.dylib', 'entries': []}
             entry['targets'].insert(0, rev)
-        rev['entries'] = [x for x in rev['entries'] if x.get('arch') != 'x86_64']
+        # 151 轮 P3（lane2）：此前整架构清空 x86_64——parse_guard 先写的
+        # silent 冗余位（异地址）会被静默删掉（对照 parse_guard 只按同址
+        # 去重）。只清同位点旧条目 + recipe 溯源的刷新槽（签名代更新重跑
+        # 语义，对齐 Swift mergeLocated 135 轮语义），其余条目保全。
+        stale = {format(entry_va, 'x')}
+        rev['entries'] = [x for x in rev['entries']
+                          if not (x.get('arch') == 'x86_64'
+                                  and (x.get('addr') in stale
+                                       or (x.get('source') or '').startswith('recipe:')))]
         rev['entries'].append({'arch': 'x86_64', 'addr': format(entry_va, 'x'),
-                               'expected': expected, 'asm': PATCH_ASM})
-        json.dump(cfg, open(cfg_path, 'w'), indent=2, ensure_ascii=False)
+                               'expected': expected, 'asm': PATCH_ASM,
+                               'source': 'recipe:revoke_x64'})
+        machutil.atomic_write(cfg_path,
+                              json.dumps(cfg, indent=2, ensure_ascii=False))
         print(f'\n已写入 {cfg_path} (原文件备份为 {bak})')
         print('下一步: 完全退出微信, 然后')
         print(f'  sudo ~/wechattweak-intel/wechattweak patch --app "{app}" --config {cfg_path} --variant silent --no-block-update')

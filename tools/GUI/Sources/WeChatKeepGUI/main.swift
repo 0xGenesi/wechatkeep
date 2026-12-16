@@ -288,7 +288,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         scheduler.repeats = true
         scheduler.qualityOfService = .background
         scheduler.schedule { [weak self] completion in
-            self?.dispatchDoctorRefresh()
+            // 151 轮 P2（lane3）：调度器回调在系统私有**后台队列**执行（旧
+            // Timer 恰在主 runloop——150 轮替换时丢掉了这层保证），而
+            // dispatchDoctorRefresh 读写 doctorInFlight/lastRefreshAt
+            // （上主线程独占写不变量）——tick 撞上菜单展开/启动首轮即数据
+            // 竞态。先 hop 主队列再进合并门；completion 照旧即时回调。
+            DispatchQueue.main.async { self?.dispatchDoctorRefresh() }
             completion(.finished)
         }
         activityScheduler = scheduler

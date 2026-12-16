@@ -158,8 +158,8 @@ enum RuntimeConfig {
     /// 68 行 = 4.1.15 全家族（除从未发布的 270087/270092）+ 270131-135
     /// + 4.2.0 线 270340-270389（11/02 补齐 340-351，11/07 补 352，
     /// 139 轮补 353+385-389，143 轮补 390）
-    /// × 双架构（51 构建 × 2 = 102 行，150 轮现量——270605 于 149 轮补齐，
-    /// 4.2.1 线 270641-645/270688-690 八构建于 150 轮补齐）。
+    /// × 双架构（52 构建 × 2 = 104 行，151 轮现量——270605 于 149 轮补齐，
+    /// 4.2.1 线 270641-645/270688-690 八构建于 150 轮补齐，270691 于 151 轮补齐）。
     ///
     /// funcSize 覆盖率（77 续②补 16 行、⑫ zsbai 回填 6 行，2026-10-26/27；
     /// 135 轮补 270352 双架构 2 行；139 轮补 270353+270385-389 双架构
@@ -370,6 +370,12 @@ enum RuntimeConfig {
         HookRow(build: "270690", uuid: "4c4c44b2-5555-3144-a187-643682f72257",
                 arch: "x86_64", hook_off: "0x49c5f20", msg_arg: 1, xml_sso_off: 0,
                 expected: "554889E54157415641545348", func_size: 3472),
+        // 270691（151 轮 day-0，gen5 代）：derive_runtime_hooks（guard
+        // 0x49cb694 → FUNCTION_STARTS → parse 0x49cb450，E8 唯一调用者
+        // 拓扑门 + 序言家族门全过，fs 3472 家族恒定）。
+        HookRow(build: "270691", uuid: "4c4c44bc-5555-3144-a134-a99461f22420",
+                arch: "x86_64", hook_off: "0x49cb450", msg_arg: 1, xml_sso_off: 0,
+                expected: "554889E54157415641545348", func_size: 3472),
         HookRow(build: "270353", uuid: "8cb5f29e-fc1d-3d47-897a-272a4651e916",
                 arch: "arm64", hook_off: "0x4e7d194", msg_arg: 1, xml_sso_off: 0,
                 expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 4380),
@@ -423,6 +429,12 @@ enum RuntimeConfig {
                 expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
         HookRow(build: "270690", uuid: "4c4c4466-5555-3144-a1c3-fcd934e93537",
                 arch: "arm64", hook_off: "0x424e558", msg_arg: 1, xml_sso_off: 0,
+                expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
+        // 270691（151 轮 day-0，gen5 代）：derive_hooks_arm64（revoke
+        // 0x4253d90 → 所在函数起点 0x4253bd8 = −0x1B8 家族几何 ✓，fs 2608，
+        // 序言家族门全过；LC_UUID 实取）。
+        HookRow(build: "270691", uuid: "4c4c4409-5555-3144-a187-fd6b93754f19",
+                arch: "arm64", hook_off: "0x4253bd8", msg_arg: 1, xml_sso_off: 0,
                 expected: "F85FBCA9F65701A9F44F02A9FD7B03A9", func_size: 2608),
         HookRow(build: "270084", uuid: "a08e3e78-cc29-3927-9375-883c644d8ff8",
                 arch: "arm64", hook_off: "0x4bb380c", msg_arg: 1, xml_sso_off: 0,

@@ -74,9 +74,11 @@
    通道：若新链发现自损，旧钥可重签回滚 catalog），然后安全删除。
 7. **git 卫生断言**：`git log --all --full-history -- keys/release.key`
    必须为空（任何时候都该成立；轮换时顺手复核）。
-8. **发版收尾**：按 ROADMAP 队列的正常发版流程（tag → release 流水线
-   挂 manifest 四件套 → Formula 哈希复算 → tap 同步）。发布说明里必须
-   写明「发布密钥已轮换，旧版 update-data 需升级后使用」。
+8. **发版收尾**：按现行 source-only 发版流程（MAINTAINING「发版策略」节：
+   tag → `gh release create` 附源码说明（无资产四件套挂载——2026-10-31 起
+   已退役）→ tap Formula `version`/`revision` 钉新 tag 提交 → E2E
+   build-from-source 验证）。发布说明里必须写明「发布密钥已轮换，
+   旧版 update-data 需升级后使用」。
 
 ## 5. 紧急轮换（疑似泄露）
 
@@ -112,15 +114,20 @@
 - [ ] openssl / CryptoKit / PyNaCl 三方验签全过
 - [ ] `swift test` 全绿
 - [ ] `git log --all --full-history -- keys/release.key` 为空
-- [ ] 发布说明含轮换告示；tap Formula 哈希按新 release 资产复算
+- [ ] 发布说明含轮换告示；tap Formula version/revision 钉新 tag 提交（source-only，无资产哈希面）
 
-## 8. min_cli 的信任级别（150 轮登记——已知取舍的成文化）
+## 8. min_cli 的信任级别（150 轮登记成文化；151 轮签名域切换后语义升级）
 
-- `min_cli` 是**未签名建议字段**：149 轮两级签名复核的 base 三键投影
-  回退（救 0.2.19 假篡改指控）意味着「旧签名 + 任意 min_cli」的组合仍
-  verified——该字段可被无钥者改写（诱导/压制「CLI 太旧请升级」提示）。
+- `min_cli` 是**签名域外的建议字段**：151 轮起 CI 对 **base 三键投影**
+  （schema/files/generated_at）签名（两个签名工具同轮切换）——min_cli
+  及一切未来元数据可选键都在签名域外，可被无钥者改写（诱导/压制
+  「CLI 太旧请升级」提示）。
+- 为什么切（151 轮 lane1 F-1/F-2）：全键签名曾使 ≤0.2.19 CLI（无
+  min_cli 字段、无 base 回退的已发布二进制）对现役清单恒 invalid =
+  假篡改指控 + update-data OTA 对该人群永久断裂；且下一个可选键会在
+  全部现役 CLI 上整代复发。base 签名对两代 CLI 同时成立：旧 CLI 直验
+  过、新 CLI 走 149 轮 base 回退（149 的回退语义自此成为主路径而非兜底）。
 - 信任边界：`files` 哈希/schema/generated_at 全在 base 投影内（供应链
   完整性零放松）；min_cli 仅驱动 stderr 提示，不参与任何门。
-- 处置：不改（回退是 0.2.19 用户的可达性刚需）；本节即「谁都能改
-  min_cli」的公开声明，升级提示的社会工程风险由 brew 渠道（Formula
-  version 钉 tag 提交）兜底。
+- 处置：不改（可达性刚需）；本节即「谁都能改 min_cli」的公开声明，
+  升级提示的社会工程风险由 brew 渠道（Formula version 钉 tag 提交）兜底。

@@ -300,7 +300,7 @@ extension Wxkeep {
                     if UpdateGuard.disable() {
                         // 142 轮 P2：字节级条款按事实说话（审计账 identifiers 实测
                         // ——本事务写了 update 位点 / catalog 带而已先前在位 / 本
-                        // 构建根本没有。22/128 构建无 update 目标，旧文案在那些
+                        // 构建根本没有。22 个在册构建无 update 目标（随 day-0 增量浮动），旧文案在那些
                         // 构建上是谎报）
                         let wroteUpdateNow = summary.auditSites.contains { $0.identifier.hasPrefix("update") }
                         let byteClause = wroteUpdateNow
@@ -2341,8 +2341,8 @@ extension Wxkeep {
                 if let hooksError {
                     // 148 轮复核修正（146 P1-5 的死代码面）：内置兜底表的真实
                     // 主体是 **dylib 里的 kBuiltins**——只有 270099 x64 一行
-                    //（runtime.m:184，is_arm64=0）。CLI 的 knownHooks 是 86 行
-                    // 全家族表，拿它判「内置可救」会让一切非 270099-x64 安装
+                    //（runtime.m:184，is_arm64=0）。CLI 的 knownHooks 是全家族表
+                    //（编译进本 CLI，行数随 day-0 增量增长），拿它判「内置可救」会让一切非 270099-x64 安装
                     //（所有 arm64 入口跳板路线 + 非 270099 x64 LC 路线）在
                     // hooks 写失败时走进「仍可武装」假臂：dylib 按 UUID 匹配
                     // 不到行 → SLOT 恒空 → 首次 parse 即崩，恰是本门要防的态。
@@ -2612,8 +2612,11 @@ extension Wxkeep {
                             throw ValidationError(
                                 "entry-slot 还原失败（\(error.localizedDescription)）——主程序已回滚（LC 在场），"
                                 + "但 runtime dylib 不在场（中断安装的尸体态）：dyld 启动即崩，微信当前不可启动。\n"
-                                + "出路：把 Contents/Resources/ 下最老的 wxkeep-bak-*（安装期 pristine 备份）整份复制回 "
-                                + "wechat.dylib，再重跑 `wxkeep runtime remove`——跳板随 pristine 体消失，"
+                                + "出路：把 Contents/Resources/ 下 wxkeep-bak-*（安装期 pristine 备份）整份复制回 "
+                                + "wechat.dylib——**必须选与本代微信构建同源的备份**（`codesign -dvv` 核对 "
+                                + "Version/CFBundleVersion，或比对文件尺寸；多代机器上「最老」备份可能属于"
+                                + "升级前的旧代，跨代体与主程序不匹配会引入新问题）。复制后再重跑 "
+                                + "`wxkeep runtime remove`——跳板随 pristine 体消失，"
                                 + "remove 将走干净路径收敛（LC 移除 + 重签）。或重装官方微信换回纯净体。")
                         }
                         print("⚠️ 主程序回滚失败——手工恢复: \(backup.path) → \(main.path)")
@@ -2636,6 +2639,7 @@ extension Wxkeep {
                     print("⚠️ entry-slot 还原失败且 LC 本不在场（历史半装态）：\(error)")
                     print("   入口跳板残留 = 启动后撤回解析即崩——从备份还原 wechat.dylib 入口字节：")
                     print("   ls ~/Library/Application\\ Support/wxkeep/backups/ 或 Contents/Resources/ 下 wxkeep-bak-*")
+                    print("   （151 轮 F-3：多代机器上选备份须与本代微信构建同源——「最老」可能属于升级前的旧代。）")
                     throw error
                 }
                 let dylib = RuntimeCommand.frameworkDylibURL(options.app)
@@ -3171,6 +3175,9 @@ extension Wxkeep {
             //   overall == mixed          半套态
             //   overall == unsupported_build  微信构建目录不识（数据待更新）
             //   manifest == "invalid:…"   随包数据被改（供应链门拒绝面）
+            //   runtimeLcMixed            dyld 必崩混合态（LC 在场 dylib 缺，
+            //                             146 轮 C-02；机读位 runtime_lc_mixed
+            //                             ——151 轮补进 JSON 合同）
             // watch 级提示（amfiRisk=watch、auditState=stale、崩溃报告）按
             // 143 轮哲学不参与退出码。GUI 消费端已同轮改为「有 JSON 即信，
             // 退出码仅作诊断」——合同见 README doctor 节与 GUI 源码注释。

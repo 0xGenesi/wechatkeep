@@ -118,8 +118,15 @@ def main():
         return
     bak = args.config + '.bak.' + time.strftime('%Y%m%d%H%M%S')
     shutil.copy(args.config, bak)
-    json.dump(cfg, open(args.config, 'w'), indent=2, ensure_ascii=False)
-    print(f'已写 {args.config}（备份 {bak}）。请核对 diff 后提交，注明 dylib 来源。')
+    # 151 轮 P2（lane2）：SSOT 直写此前非原子（进程被杀留半截 config.json
+    # = manifest 门连坐烂）且 indent=2 与全仓写手 indent=1 不一致——一次
+    # 回填会以纯格式差异重排整个文件（backfill_expected.py 367 注释在案的
+    # 同族教训）。对齐 merge_staging：indent=1 + tmp/os.replace。
+    tmp = args.config + '.tmp.contribute'
+    with open(tmp, 'w') as f:
+        json.dump(cfg, f, indent=1, ensure_ascii=False)
+    os.replace(tmp, args.config)
+    print(f'已写 {args.config}（备份 {bak}；原子写）。请核对 diff 后提交，注明 dylib 来源。')
 
 if __name__ == '__main__':
     main()

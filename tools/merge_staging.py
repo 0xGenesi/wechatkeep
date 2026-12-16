@@ -16,6 +16,7 @@ merge_staging.py — var/staging/<build>.json 合入 config.json。
 用法: python3 tools/merge_staging.py [--staging-dir var/staging] [--dry-run] [--force]
 """
 import argparse
+import copy
 import glob
 import json
 import os
@@ -78,6 +79,11 @@ def merge(cfg, staging_dir, force=False):
                   f"（--force 豁免，或轮转清理 {staging_dir}）")
             stale += 1
             continue
+        # 151 轮 P2（lane2）：逐文件事务化——此前 append 类变更（版本容器/
+        # target/条目/回填）就地落 cfg，文件中后段结构病抛错被隔离后该文件
+        # 计「跳过」，但**前半段已并入的变更留在 cfg 里照常写盘**：「跳过 =
+        # 未并入」的账面与 SSOT 实态分叉。现改为对版本容器深拷贝工作、整
+        # 文件处理成功才提交（新容器仅在成功后 append），异常分支零残留。
         try:
             st = json.load(open(path))
             if "build" not in st:
@@ -91,26 +97,27 @@ def merge(cfg, staging_dir, force=False):
             # 146 轮 T-04：try 此前只包 json.load——缺 targets 键等结构病在
             # 下面 KeyError 杀整轮；现在整个逐文件处理都在隔离区内。
             targets = st["targets"]
-            v = next((x for x in cfg if x["version"] == build), None)
-            if v is None:
-                v = {"version": build, "targets": []}
-                cfg.append(v)
-                new_versions += 1
+            v_idx = next((i for i, x in enumerate(cfg) if x.get("version") == build), None)
+            created_new = v_idx is None
+            work = copy.deepcopy(cfg[v_idx]) if v_idx is not None else {"version": build, "targets": []}
             for t in targets:
                 # 148 轮复核（P3）：匹配与写入用同一默认值——此前匹配按
                 # `(binary or "")` 归一、追加写 `binary 默认 wechat.dylib`，
                 # 无 binary 键的 staging target（derive 的 arm64-only keeptip
                 # dict / 单 target 包装）永不匹配有 binary 的既有 target →
                 # 同 identifier 双 target 追加（config.json 现存两种形态混有）。
-                t_binary = t.get("binary", "Contents/Resources/wechat.dylib")
-                ct = next((x for x in v["targets"]
+                # 151 轮 lane2 P3 同源补：`(x.get("binary") or D)` 的 or 归一
+                # 此前只用于目录侧，staging 侧 `t.get("binary", D)` 键在场值
+                # null 时得 None——同 identifier 双 target 追加的潜伏态封死。
+                t_binary = t.get("binary") or "Contents/Resources/wechat.dylib"
+                ct = next((x for x in work["targets"]
                            if x["identifier"] == t["identifier"]
                            and (x.get("binary") or "Contents/Resources/wechat.dylib") == t_binary), None)
                 if ct is None:
                     nt = {"identifier": t["identifier"],
                           "binary": t_binary,
                           "entries": t["entries"]}
-                    v["targets"].append(nt)
+                    work["targets"].append(nt)
                     added += len(t["entries"])
                     continue
                 have = {}
@@ -139,7 +146,7 @@ def merge(cfg, staging_dir, force=False):
             for b in st.get("backfill", []):
                 if "expected" not in b:
                     continue
-                for ct in v["targets"]:
+                for ct in work["targets"]:
                     if ct["identifier"] != b["identifier"]:
                         continue
                     for e in ct["entries"]:
@@ -148,7 +155,14 @@ def merge(cfg, staging_dir, force=False):
                                 and not e.get("expected")):
                             e["expected"] = b["expected"]
                             backfilled += 1
+            # 整文件处理成功才提交（151 轮 lane2 P2：逐文件事务）
+            if created_new:
+                cfg.append(work)
+                new_versions += 1
+            else:
+                cfg[v_idx] = work
         except (OSError, ValueError, KeyError, TypeError, IndexError) as e:
+            # created_new 的新容器只会在成功路径 append——异常分支无需回滚。
             print(f"  ⚠ 跳过坏 staging 文件 {name}: "
                   f"{type(e).__name__}: {e}")
             skipped += 1

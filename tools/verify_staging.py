@@ -35,7 +35,11 @@ def run_group(name, dylib, entries):
     if not entries:
         return True, "（无条目，跳过组）"
     jf = dylib + "." + name + ".json"
-    json.dump(entries, open(jf, "w"))
+    # 151 轮 P3（lane2）：句柄不关依赖 CPython 引用计数 flush——下方
+    # open(jf).read() 在其它实现下会读到空/半截（harness 判红不假绿，
+    # 但属脆性写法）。with 显式关闭。
+    with open(jf, "w") as f:
+        json.dump(entries, f)
     # macOS 27 + Swift 6.4 实测：连发 swift test 时 TestingMacros 宏插件发现
     # 间歇失败（"plugin for module 'TestingMacros' not found" → Build failed，
     # 输出里没有任何 ✘ 测试失败行）。这是构建层抖动不是条目问题——同一命令
@@ -52,7 +56,8 @@ def run_group(name, dylib, entries):
                  "-Xswiftc", "-load-plugin-library", "-Xswiftc", TM_DYLIB],
                 capture_output=True, text=True, cwd=ROOT, timeout=600, env=dict(
                     os.environ,
-                    WXKEEP_BACKFILL_DYLIB=dylib, WXKEEP_BACKFILL_JSON=open(jf).read()))
+                    WXKEEP_BACKFILL_DYLIB=dylib,
+                    WXKEEP_BACKFILL_JSON=open(jf).read()))
         except subprocess.TimeoutExpired:
             # 146 轮 T-14：600s 超时此前裸抛 TimeoutExpired 杀整轮（后续组
             # 全部不跑、无汇总）。按组语义转干净 FAIL 行，其余组继续。
@@ -99,14 +104,29 @@ def main():
                 return [e for e in t["entries"] if e["arch"] == arch]
         return []
 
+    def dedupe(entries):
+        # 151 轮（lane2 复跑实证）：arm 组 = staging + 目录既有条目的并集，
+        # 设计语义是「staging 缺的面由目录补」（对 CDN 原版的首验）；但
+        # merge 后复跑同一构建时目录已含同批条目——同址双条目被引擎
+        # overlappingEntries 门拒绝（151 轮 270691 复跑 3 组假红实证）。
+        # 按 (arch, addr) 去重、staging 胜出（新知识优先）。
+        seen, out = set(), []
+        for e in entries:
+            key = (e.get("arch"), (e.get("addr") or "").lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(e)
+        return out
+
     groups = [
-        ("revoke.x64", x64, stag("revoke", "x86_64")),
-        ("revoke-keeptip.x64", x64, stag("revoke-keeptip", "x86_64")),
-        ("update.x64", x64, stag("update", "x86_64")),
-        ("revoke.arm", arm, stag("revoke", "arm64") + old.get("revoke", [])),
+        ("revoke.x64", x64, dedupe(stag("revoke", "x86_64"))),
+        ("revoke-keeptip.x64", x64, dedupe(stag("revoke-keeptip", "x86_64"))),
+        ("update.x64", x64, dedupe(stag("update", "x86_64"))),
+        ("revoke.arm", arm, dedupe(stag("revoke", "arm64") + old.get("revoke", []))),
         ("revoke-keeptip.arm", arm,
-         stag("revoke-keeptip", "arm64") + old.get("revoke-keeptip", [])),
-        ("update.arm", arm, stag("update", "arm64") + old.get("update", [])),
+         dedupe(stag("revoke-keeptip", "arm64") + old.get("revoke-keeptip", []))),
+        ("update.arm", arm, dedupe(stag("update", "arm64") + old.get("update", []))),
     ]
     fails = 0
     ran = 0

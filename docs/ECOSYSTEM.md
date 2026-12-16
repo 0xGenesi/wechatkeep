@@ -115,3 +115,31 @@
 ### 8.4 macOS 27.3
 
 - 27.3 RC 26C60（12-07）→ 正式版预计 12 月中下旬；release notes **无 SIP/AMFI/W^X/签名变化**（Rosetta 相关仅音频插件/打印驱动两类新通知）。27.2.1 本机在役全链健康。27.3 落地后例行冒烟即可。
+
+## 9. 2026-12-16 增补（151 轮全网复调研）
+
+### 9.1 版本动态——tip 切 270691，本仓与 X1a0He 同轮抢平
+
+- **CDN tip 于 12-15 切到 270691（4.2.1.99，52,3648,339B @13:56 GMT；tip 软链同尺寸 14:21 GMT）**。本仓 151 轮同轮 day-0 全量 23 条（引擎级 verify 6 组 PASS + verify_derivations 5/5）。**适配窗口事实：day-0 当日仅 X1a0He 2.19.0（12-16）与本品两家用 gen5 配方覆盖 .99**——zengtianli（tip=270690，12-12 后无 commit）与 WCRefine（tip=270690）均落后一个构建。
+- **270627 已被 zengtianli 收录**（12-10 PR #14，arm64-only）——观察名单中该构建的社区补丁点已有第二来源；**官方命名归档仍 404**（4 种命名模式探测，归档绕行状态不变）。
+
+### 9.2 竞品格局刷新（12-16）
+
+| 项目 | 2026-12-16 状态 | 变化 |
+|---|---|---|
+| **plumblossom26/WCRefine-For-Mac** | **头号新对手**：10-31 建仓 6 周 201★，ObjC++，**复制一份微信注入本地 dylib、原版不动**（安装形态差异）；v1.0.9（12-15）完善 270690 | 发版节奏快（12-12 两天两版）；功能面=防撤回全功能+撤回类型摘要；未支持 .99 |
+| X1a0He/X1a0HeWeChatPlugin | 2.19.0（12-16）追平 **270691**；新增「屏蔽自动化采集」（键鼠/设备环境/RPA 限制单独开关+拦截记录） | **证实微信客户端存在自动化/RPA 行为采集**（[#227](https://github.com/X1a0He/X1a0HeWeChatPlugin/issues/227)：codex 自动化操作微信直接退出） |
+| zengtianli/WeChatTweak | tip=270690（12-12），**落后官方 CDN 一个构建** | WeChatUnrevoke 仍 v1.0.18（11-23） |
+| zetaloop/BetterWX | **无更新**（仍 v2.2.0 12-02） | macOS 负面证据固化：[#74](https://github.com/zetaloop/BetterWX/issues/74) 12-04 作者承认「mac 支持刚做完可能没考虑周到」后**无修复 commit/无新 release**——Rust 扫描式补丁在 macOS 未经验证充分，与本品「行为验证+逐字节还原」差距在扩大 |
+
+- **风控温度计（12-16 判读）**：红包自动领取维持「服务端频率风控」判读（[#220](https://github.com/X1a0He/X1a0HeWeChatPlugin/issues/220) 12-10 关闭后无新案例）；**风控集中面=自动化/RPA/多开**，防撤回面连续三月零服务端信号。[#229](https://github.com/X1a0He/X1a0HeWeChatPlugin/issues/229)（12-16）：防撤回本体在 4.2.1 上运行正常（转发子功能失效）——跨工具互证 gen5 线稳定。
+
+### 9.3 合规：DMCA 第四季未出现
+
+- `github/dmca` 12-14 后 30 份新 notice、12 月全月 302 份全量：**零 WeChat/Tencent 命中**（连续三月 + 防撤回类自始零）。
+
+### 9.4 macOS 27.3 正式版（26C62，12-14 发布）
+
+- RC 26C60 → 正式 26C62（+2）；**SIP/AMFI/安全启动无已知变化**（Mr. Macintosh / eclecticlight 双源）。268 CVE（单点版本纪录）无 in-the-wild 利用。
+- **隐私设置大改**（12-16 eclecticlight 专文）：新全局权限「System & App Protection Override」、Full Disk Access 三重确认+红色徽标摩擦——**未触及 App Management/TCC 内部**，对本品写入+重签链路暂无直接威胁；FDA 摩擦值得后续观察。本机 27.2 在役；27.3 实机例行冒烟归入下次用户窗口。
+- Windows 线参照：4.2.1.53（12-14，cscnk52 镜像）——11-24 才发布的 Windows 4.2.1 线 20 天追到 .53，无 4.2.2/5.x 跳跃信号；移动线 8.0.81 无关联信号。

@@ -107,8 +107,14 @@ def decompress_if_xz(path):
         if f.read(6) != b"\xfd7zXZ\x00":
             return path
     out = path + ".out"
-    with open(path, "rb") as fi, open(out, "wb") as fo:
-        r = subprocess.run(["xz", "-dc", "-T0"], stdin=fi, stdout=fo)
+    try:
+        with open(path, "rb") as fi, open(out, "wb") as fo:
+            r = subprocess.run(["xz", "-dc", "-T0"], stdin=fi, stdout=fo)
+    except FileNotFoundError:
+        # 151 轮 P3（lane2）：xz 不在场此前裸 traceback（backfill_expected
+        # 同场景 145 轮已显式 RuntimeError）——形态 a 需要它，缺了要指路。
+        raise SystemExit("xz 命令不可用（旧派单流 xz-of-dmg 解压需要它；"
+                         "brew install xz 或确认 PATH）")
     if r.returncode != 0:
         os.unlink(out)          # 形态 b：原生挂载，原文件直通
         return path
@@ -186,6 +192,8 @@ def ensure_thins(build, dotted, download, prune_dmg):
         os.unlink(fat)
     finally:
         sh(["hdiutil", "detach", mount, "-force"])
+        # 151 轮 P3（lane2）：挂载点目录本体不清理 = 每次派生泄漏一个
+        shutil.rmtree(mount, ignore_errors=True)
     if prune_dmg:
         os.unlink(dmg)
         print(f"  已抽取并删除 dmg（省磁盘策略）")
@@ -209,15 +217,19 @@ def run_locate(build, x64thin, armthin, staging):
         f.write(f'<?xml version="1.0"?><plist version="1.0"><dict>'
                 f'<key>CFBundleVersion</key><string>{build}</string></dict></plist>')
     wxkeep = os.path.join(ROOT, ".build/release/wxkeep")
-    r = sh([wxkeep, "locate", "-a", app, "--append", "--config", staging])
-    sites = {}
-    for m in re.finditer(r"\[(\w+)\] ✓ site 0x([0-9A-Fa-f]+)", r.stdout):
-        sites[m.group(1)] = int(m.group(2), 16)
-    if r.returncode != 0:
-        print(r.stdout, r.stderr)
-        die("locate 失败")
-    shutil.rmtree(work, ignore_errors=True)
-    return sites
+    try:
+        r = sh([wxkeep, "locate", "-a", app, "--append", "--config", staging])
+        sites = {}
+        for m in re.finditer(r"\[(\w+)\] ✓ site 0x([0-9A-Fa-f]+)", r.stdout):
+            sites[m.group(1)] = int(m.group(2), 16)
+        if r.returncode != 0:
+            print(r.stdout, r.stderr)
+            die("locate 失败")
+        return sites
+    finally:
+        # 151 轮 P3（lane2）：失败路径此前不清理——work 含整份 fat dylib
+        # 拷贝（几百 MB），day-0 排障期反复失败会持续吃盘。
+        shutil.rmtree(work, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- guard + keeptip x64
@@ -293,7 +305,7 @@ def derive_update(x64thin, build):
             return None, f"update JSON 段解析失败（{err}），工具输出尾: {r.stdout[-200:]}"
     # 工具因 problems 退出（无 JSON 段）→ 只收形态良好的 ret 方法行
     for sel, imp, exp in re.findall(
-            r"ret  (\S+)\s+imp 0x([0-9A-Fa-f]+) expected ([0-9A-F]+)(?!\s*<<<)", r.stdout):
+            r"ret  (\S+)\s+imp 0x([0-9A-Fa-f]+) expected ([0-9A-F]+)(?![ 0-9A-Fa-f])", r.stdout):
         entries.append({
             "arch": "x86_64", "addr": format(int(imp, 16), "x"),
             "expected": [exp], "asm": "C3",
@@ -328,7 +340,7 @@ def derive_update_arm64(armthin, build):
             return None, (f"update arm64 JSON 段解析失败（{err}），"
                           f"工具输出尾: {r.stdout[-200:]}")
     for sel, imp, exp in re.findall(
-            r"ret  (\S+)\s+imp 0x([0-9A-Fa-f]+) expected ([0-9A-F]+)(?!\s*<<<)", r.stdout):
+            r"ret  (\S+)\s+imp 0x([0-9A-Fa-f]+) expected ([0-9A-F]+)(?![ 0-9A-Fa-f])", r.stdout):
         entries.append({
             "arch": "arm64", "addr": format(int(imp, 16), "x"),
             "expected": [exp], "asm": "C0035FD6",

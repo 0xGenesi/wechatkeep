@@ -130,6 +130,11 @@ struct DoctorExitContractTests {
         #expect(Doctor.needsAttention(Self.cleanReport(overall: Doctor.Overall.mixed)), "mixed → 1")
         #expect(Doctor.needsAttention(Self.cleanReport(overall: Doctor.Overall.unsupportedBuild)), "unsupported_build → 1")
         #expect(Doctor.needsAttention(Self.cleanReport(manifest: "invalid:签名校验失败")), "manifest invalid → 1")
+        // runtimeLcMixed（146 轮 C-02 第六条件；151 轮 lane4 复核坐实其
+        // CodingKeys 漏登记 = JSON 合同静默缺位后的双向回归锁）
+        r = Self.cleanReport(); r.runtimeLcMixed = true
+        #expect(Doctor.needsAttention(r), "dyld 必崩混合态（LC 在场 dylib 缺）→ 1")
+        #expect(!Doctor.needsAttention(Self.cleanReport()), "runtimeLcMixed 缺省 false 不参与退出码")
         // 「普通状态不算错」反例（145 轮收窄口径的回归面）
         #expect(!Doctor.needsAttention(Self.cleanReport(overall: Doctor.Overall.partial)), "partial 是事实不是故障")
         #expect(!Doctor.needsAttention(Self.cleanReport(overall: Doctor.Overall.unprotected)), "unprotected 是事实不是故障")
@@ -202,6 +207,12 @@ struct DoctorExitContractTests {
             return
         }
         #expect(doc["overall"] != nil, "verdict 键必须在场")
+        // 151 轮（lane4 P2 回归锁）：runtime_lc_mixed 必须在 JSON 合同里
+        //（146 轮 C-02 的退出码条件之一——CodingKeys 漏登记时合成编码器
+        // 静默跳过该属性，机器消费方无法复现判警）。keyedContainer 显式
+        // 枚举的「声明≠编码」事故形态在此钉死。
+        #expect(doc["runtime_lc_mixed"] != nil,
+                "runtimeLcMixed 漏 CodingKeys = doctor --json 永不含该键（151 轮事故形态）")
         // 字节级：stdout 首字符必须是 JSON 起始（非提示文本）。
         #expect(r.stdout.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{"),
                 "stdout 不得混入人话提示行")

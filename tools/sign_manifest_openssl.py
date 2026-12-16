@@ -79,7 +79,15 @@ def main():
     # 146 轮 T-26：canonical 规范形补 ensure_ascii=False——兄弟实现
     # sign_manifest.py 在 124 轮已改（Swift JSONSerialization 对齐），本处
     # 默认 True 未同步：非 ASCII 字段上两工具签出不同字节 = 签名互不兼容。
-    canonical = json.dumps(manifest, sort_keys=True, separators=(',', ':'),
+    # 151 轮（lane1 F-1/F-2 同步）：签名域 = **base 三键投影**（无 min_cli
+    # 等元数据）——与 sign_manifest.py 同轮切换。全键签名曾使 ≤0.2.19 CLI
+    # 的 update-data 恒 invalid（假篡改+OTA 断），且下一个可选键会让全部
+    # 现役 CLI 整代复发；base 签名对两代 CLI 同时成立（旧 CLI 直验过、
+    # 新 CLI 走 149 轮 base 回退），完整性零放松。
+    canonical = json.dumps({'schema': manifest['schema'],
+                            'generated_at': manifest['generated_at'],
+                            'files': manifest['files']},
+                           sort_keys=True, separators=(',', ':'),
                            ensure_ascii=False).encode()
     # 钥型校验（错钥早失败，防静默垃圾签名）——openssl 3/4 的 pkeyutl 支持
     # -rawin Ed25519，直接用原钥签名；不重建临时 PEM（源文件也不得出现
@@ -96,7 +104,10 @@ def main():
         if isinstance(cur, dict) and cur.get('schema') == manifest['schema'] \
                 and cur.get('files') == files \
                 and cur.get('min_cli') == manifest.get('min_cli'):
-            cur_canonical = json.dumps(cur, sort_keys=True, separators=(',', ':'),
+            cur_canonical = json.dumps({'schema': cur.get('schema'),
+                                        'generated_at': cur.get('generated_at'),
+                                        'files': cur.get('files')},
+                                       sort_keys=True, separators=(',', ':'),
                                        ensure_ascii=False).encode()
             verdict = None
             try:

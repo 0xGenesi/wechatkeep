@@ -37,7 +37,10 @@ def arm64_slice(data: bytes) -> bytes:
     magic = struct.unpack_from("<I", data, 0)[0]
     if magic == 0xFEEDFACF:                       # thin（小端头）
         return data
-    if magic == 0xCAFEBABE:                       # fat
+    # 151 轮 P2：fat 魔数字节 CA FE BA BE 是大端写，小端 <I 读出
+    # 0xBEBAFECA——旧判 0xCAFEBABE 恒假，任何合法 fat 输入都落到
+    # 「非 thin 非 fat」误导性报错（docstring 承诺的自动取切片从未生效）。
+    if magic == 0xBEBAFECA:                       # fat（大端魔数的小端读形）
         n = struct.unpack_from(">I", data, 4)[0]
         for i in range(n):
             cpu, _sub, off, size, _align = struct.unpack_from(">IIIII", data, 8 + 20 * i)

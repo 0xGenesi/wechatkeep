@@ -512,6 +512,10 @@ static int arm64_prologue_relocatable(const uint8_t *p, size_t n) {
 static int x64_prologue_relocatable(const uint8_t *p, size_t n) {
     for (size_t i = 0; i < n; i++) {
         if (p[i] == 0xE8 || p[i] == 0xE9 || p[i] == 0xEB) return 0;
+        // LOOPNE/LOOPE/LOOP/JCXZ（151 轮 lane3 P3）：E0-E3 同为 rel8 PC 相对
+        // 转移族，换址重放同样跳错目标——与 EB 同级控制流破坏。现役 33 条
+        // x64 行序言纯栈操作字节，零误拒（收紧面照 124 轮先例全量扫描证伪）。
+        if (p[i] >= 0xE0 && p[i] <= 0xE3) return 0;
         if (p[i] == 0xC2 || p[i] == 0xC3 || p[i] == 0xEA) return 0;  // ret/far-jmp（124 轮）
         if (p[i] >= 0x70 && p[i] <= 0x7F) return 0;            // jcc rel8
         if (p[i] == 0x0F && i + 1 < n
@@ -3704,6 +3708,12 @@ static void arm_clone_site(const hook_target_t *t, uintptr_t base) {
     // 本身不受影响——rd 表是加法实验的加法）。
     if (t->has_clone_rd) {
         image_layout_t im;
+        // 151 轮 P0（lane3 全文读捕获）：143 组门的早 bad 分支（缺
+        // clone_svc_vtable）从不调用 image_layout——下方 image_layout_free
+        // 无条件跑 free(im.fs_copy)，对未初始化栈值 free = 宿主堆腐坏/启动
+        // 即崩。防御性清零让 free 恒为 free(NULL)（no-op）；image_layout
+        // 入口本就 memset，成功/失败路径语义零变化。
+        memset(&im, 0, sizeof im);
         // 143 轮组门：rd 组在场而 clone_svc_vtable 缺席时，parse 侧 lu/cm/
         // cand/scan 四路的期望 vtable 无源（svc_vt=base+0 恒 miss 的哑火
         // 面——「看似武装实为哑火」排障黑洞）。与字节路径的 svc_vt_valid
@@ -5409,9 +5419,13 @@ const char *wxkeep_runtime_test_dylib_version(void) {
     return wxkeep_dylib_version_tag;
 }
 
-/// 最近一次 key 快照读回（返回长度，0=无）。
+/// 最近一次 key 快照读回（返回长度，0=无；cap<=0/out==NULL=-1 拒绝）。
 int wxkeep_runtime_test_last_key(char *out, int cap) {
     if (g_clone_last_key_len <= 0) return 0;
+    // 151 轮 P3（lane3）：cap<0 时三目取 len（正数），memcpy 的 n 合法——但
+    // 下方 NUL 落点下标为负 → 越界写；cap==0 时 n=0 但落点 0-1=-1 同病。
+    // 测试缝也按合同收口：cap<=0 = 无处可写，直接拒绝。
+    if (cap <= 0 || out == NULL) return -1;
     int n = g_clone_last_key_len < cap ? g_clone_last_key_len : cap;
     memcpy(out, g_clone_last_key, n);
     // 150 轮 P3（四路深审）：cap==len 时 out 无终止符——cString 语义消费者

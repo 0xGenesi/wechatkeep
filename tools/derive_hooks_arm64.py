@@ -45,7 +45,11 @@ def main():
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
     path, revoke_hex = sys.argv[1], sys.argv[2]
-    build = sys.argv[3] if len(sys.argv) > 3 else "?"
+    # 151 轮 P3（lane2）：build 缺省 "?"（T-22/T-23 口径：构建号进
+    # 行 JSON 与粘贴面）——缺省改为必填门，杜绝 "?" 行混进表。
+    if len(sys.argv) < 4 or not sys.argv[3].isdigit():
+        raise SystemExit("用法: derive_hooks_arm64.py <thin-arm64.dylib> <revoke-va-hex> <build纯数字>")
+    build = sys.argv[3]
     d = machutil.load_slice(path, machutil.CPU_ARM64)
 
     uuid = lc_uuid(d)
