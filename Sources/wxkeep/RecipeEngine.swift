@@ -133,8 +133,11 @@ struct RecipeEngine {
             return data
         }
         if spec.hasPrefix("bytes:") {
-            guard let data = Data(hex: String(spec.dropFirst(6))) else {
-                throw RecipeError.malformed("bad hex in \(spec)")
+            guard let data = Data(hex: String(spec.dropFirst(6))), !data.isEmpty else {
+                // 152 轮 lane2 P3-3：空载荷（"bytes:" 裸前缀/全空白 hex）此前
+                // 产空 pattern 进全节扫描——两态（noHit/ambiguous）虽无崩溃面，
+                // 但「空锚 = 全锚」的语义是错门，与空 asm 门同规拒收。
+                throw RecipeError.malformed("empty anchor payload in \(spec)")
             }
             return data
         }

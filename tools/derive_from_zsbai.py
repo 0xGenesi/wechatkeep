@@ -148,6 +148,7 @@ def mount_extract(dmg_path):
         return out.name, build
     finally:
         run(["/usr/bin/hdiutil", "detach", mount, "-force"])
+        shutil.rmtree(mount, ignore_errors=True)   # 152 轮 lane1 P3-2：挂载点目录本体同步清理
         try:
             os.unlink(dmg_path)
         except FileNotFoundError:

@@ -176,6 +176,37 @@ def preconditions(args):
     return problems, wxkeep
 
 
+# 152 轮 lane1 P2-5：中断收场。浸泡中 Ctrl-C/TERM 此前只进 Python 进程——
+# `open -n` 拉起的副本归 launchd，继续以「已补丁+重签」态后台收发消息，
+# 隔离区（~1.5GB）滞留 /tmp。统一收场：kill 已启动副本 + 清隔离区
+#（--keep 尊重保留意图）；SIGINT/SIGTERM 与所有异常退出路径共用。
+_SOAK_STATE = {"quarantine": None, "apps": [], "keep": False}
+
+
+def soak_cleanup():
+    q = _SOAK_STATE["quarantine"]
+    for app in _SOAK_STATE["apps"]:
+        probe = sh(["pgrep", "-f", pgrep_escaped(app + "/Contents/MacOS")])
+        for pid in probe.stdout.split():
+            sh(["kill", "-TERM", pid])
+        for _ in range(10):
+            time.sleep(1)
+            if sh(["pgrep", "-f", pgrep_escaped(app + "/Contents/MacOS")]).returncode != 0:
+                break
+        else:
+            for pid in probe.stdout.split():
+                sh(["kill", "-KILL", pid])
+    if q and not _SOAK_STATE["keep"]:
+        shutil.rmtree(q, ignore_errors=True)
+        print("隔离区已清理（中断收场）")
+
+
+def _soak_signal(signum, _frame):
+    print(f"\n⚠︎ 收到信号 {signum}——收场副本与隔离区…")
+    soak_cleanup()
+    sys.exit(130)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     ap.add_argument("--app", default=DEFAULT_APP)
@@ -222,6 +253,17 @@ def main():
 
     # ---- soak ----
     os.makedirs(quarantine, exist_ok=True)
+    _SOAK_STATE.update(quarantine=quarantine, keep=args.keep)
+    import signal as _signal
+    _signal.signal(_signal.SIGINT, _soak_signal)
+    _signal.signal(_signal.SIGTERM, _soak_signal)
+    try:
+        _soak_run(args, wxkeep, quarantine, copy_app)
+    finally:
+        soak_cleanup()
+
+
+def _soak_run(args, wxkeep, quarantine, copy_app):
 
     # ---- 控制组臂：环境噪声基线（pristine 副本原样启动） ----
     control_crashes = set()
@@ -233,6 +275,7 @@ def main():
             print(f"✘ 控制组副本失败: {r.stderr.strip()}")
             sys.exit(1)
         cbefore = snapshot_reports()
+        _SOAK_STATE["apps"].append(control_copy)
         r = sh(["open", "-n", control_copy])
         if r.returncode != 0:
             print(f"✘ 控制组 open 失败: {r.stderr.strip()}")
@@ -275,6 +318,7 @@ def main():
     print("✓ 副本补丁+重签+strict verify 全链通过")
 
     before = snapshot_reports()
+    _SOAK_STATE["apps"].append(copy_app)
     r = sh(["open", "-n", copy_app])
     if r.returncode != 0:
         print(f"✘ open 失败: {r.stderr.strip()}")

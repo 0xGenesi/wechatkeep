@@ -193,6 +193,18 @@ enum Manifest {
         else {
             return .invalid("manifest 格式/签名不可读")
         }
+        // 152 轮 lane3 P3-1/P3-5：结构性键门——schema 必须 =1、generated_at
+        // 必须在场。两键是签名域的结构前提：generated_at 缺失时 Python 投影
+        // `null` 而 Swift 省键——独立验签器（PASS）与 CLI（invalid）结论相反
+        // 的第三态分叉；schema 是此前的死字段（读了不用），未来 schema 演进
+        // 时旧 CLI 对合法签名的未知 schema 清单零抵抗直接消费。fail-closed
+        // 与「结构键全在 base 投影」的 151 轮结论一致。两实现（本处 +
+        // verify_manifest_openssl.sh）同轮收口（151 教训：改 canonical 域
+        // 必须 grep 全部实现）。
+        guard manifest.schema == 1, manifest.generatedAt != nil else {
+            return .invalid("清单结构性键缺失/不支持（schema=\(manifest.schema) generated_at="
+                            + (manifest.generatedAt != nil ? "在场" : "缺失") + "）")
+        }
         // 两级签名复核（149 轮 lane2 P2，同 verifyCollecting）：现役投影 →
         // base 投影回退——base 过 = 清单真实、含本 CLI 未知的可选键。
         let canonical = canonicalData(manifest)
@@ -251,6 +263,11 @@ enum Manifest {
               let pubKey = try? Curve25519.Signing.PublicKey(rawRepresentation: pubRaw)
         else {
             return .invalid("manifest 格式/签名不可读")
+        }
+        // 152 轮：结构性键门同 verify（schema==1 + generated_at 在场）。
+        guard manifest.schema == 1, manifest.generatedAt != nil else {
+            return .invalid("清单结构性键缺失/不支持（schema=\(manifest.schema) generated_at="
+                            + (manifest.generatedAt != nil ? "在场" : "缺失") + "）")
         }
         // 149 轮（lane2 P2）两级签名复核：现役投影（含 min_cli）先判；失败
         // 回退 base 投影（原始三键）——base 过 = 清单真实但含本 CLI 早于该

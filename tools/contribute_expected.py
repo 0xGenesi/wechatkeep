@@ -68,10 +68,18 @@ def main():
         known = {}
         try:
             known = json.load(open(known_path))
-        except Exception:
-            pass
+        except Exception as exc:
+            # 152 轮 lane1 P3-4：损坏（半截 JSON）静默清零=整本溯源台账无声
+            # 丢失（上次写盘中断形态）——显式告警不静默。
+            import os as _os
+            if _os.path.exists(known_path):
+                print(f'⚠︎ {known_path} 不可解析（{exc}）——台账将只含本次条目'
+                      '（历史丢失；可从 var/wxarm 切片重算）', file=sys.stderr)
         known[build] = entry
-        json.dump(known, open(known_path, 'w'), indent=2, sort_keys=True)
+        # 152 轮 lane1 P3-4：非原子直写改 tmp+os.replace（machutil 同款纪律
+        # ——半截台账此前会连坐下次写入静默清零）。
+        machutil.atomic_write(known_path,
+                              json.dumps(known, indent=2, sort_keys=True))
         print(f'已登记构建 {build} 的切片哈希 → {known_path}')
         return
     for ct, sb in sorted(slices.items()):
@@ -79,6 +87,8 @@ def main():
         print(f'slice cputype 0x{ct:x}: sha256 {h[:16]}… ({len(sb)/1e6:.0f} MB)')
 
     cfg = json.load(open(args.config))
+    # 152 轮 lane1 P2-1：读-改-写同轮的陈旧基线门（同 merge_staging）。
+    cfg_mtime_ns = machutil.snapshot_mtime_ns(args.config)
     ver = next((v for v in cfg if str(v['version']) == str(build)), None)
     if ver is None:
         sys.exit(f'config.json 里没有构建 {build} 的条目')
@@ -116,6 +126,8 @@ def main():
     print(f'\n构建 {build}: 可填 {filled}，跳过(地址不符) {skipped}，仍缺(无该架构切片) {still}')
     if args.dry_run or filled == 0:
         return
+    # 152 轮 lane1 P2-1：回写前陈旧基线门（备份之前）。
+    machutil.stale_write_guard(args.config, cfg_mtime_ns)
     bak = args.config + '.bak.' + time.strftime('%Y%m%d%H%M%S')
     shutil.copy(args.config, bak)
     # 151 轮 P2（lane2）：SSOT 直写此前非原子（进程被杀留半截 config.json

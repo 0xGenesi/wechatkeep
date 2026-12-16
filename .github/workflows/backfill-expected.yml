@@ -35,8 +35,10 @@ jobs:
         run: |
           LIMIT="${{ github.event.inputs.limit || '5' }}"
           python3 tools/backfill_expected.py --config config.json --limit "$LIMIT"
-          # 重新生成矩阵（隔离标记随之更新）
-          python3 tools/gen_matrix.py || true
+          # 重新生成矩阵（隔离标记随之更新）。152 轮 lane4 P2：`|| true` 吞
+          # 失败与此前的 no-op 重写事故同族——gen_matrix 崩时 config 照常
+          # commit+push，COMPATIBILITY 停留旧值（watch-wechat 同操作不吞）。
+          python3 tools/gen_matrix.py
           if [ -n "$(git status --porcelain config.json docs/COMPATIBILITY.md)" ]; then
             git config user.name "wxkeep-bot"
             git config user.email "actions@users.noreply.github.com"

@@ -140,7 +140,11 @@ enum Verifier {
             case .noVerifySpec(let arch):
                 "no verify spec for \(arch) in signatures.json — behavior check unavailable for this build"
             case .workerCrashed(let sig):
-                "verification worker crashed (signal \(sig)) — the function touched state we didn't model"
+                // 152 轮 lane2 P3-5：协议码 131 是捕获处理器的干净 exit（真
+                // 信号号在 stderr sig= 位），措辞不再把它说成「signal 131」。
+                sig == 131
+                    ? "verification worker exited 131 (unmodeled fault outside JIT — real signal in the worker's stderr diag)"
+                    : "verification worker crashed (signal \(sig)) — the function touched state we didn't model"
             case .environmentBlocked:
                 "environment blocked executing mapped code (mmap of executable memory was refused, "
                 + "or the system killed the worker — AMFI/taskgated; on arm64 the JIT entitlement "
@@ -314,7 +318,11 @@ enum Verifier {
         case 0: return nil
         case 126: return .environmentBlocked
         case 129: return .environmentBlocked   // JIT mprotect 拒绝（环境受限；诊断走 stderr 透传）
-        case 131: return .workerCrashed(signal: 131)   // 146 I-6：JIT 区外未建模信号 = 真崩溃（诊断行在 stderr）
+        // 146 I-6：JIT 区外未建模信号 = 真崩溃（诊断行在 stderr）。152 轮
+        // lane2 P3-5：131 是 worker 捕获处理器**干净 exit** 的协议码（真信号
+        // 号在 stderr 的 sig= 位），不是信号死亡——旧文案「signal 131」让
+        // 排障者按不存在的信号号查证。
+        case 131: return .workerCrashed(signal: 131)
         case 137: return .environmentBlocked   // shell 包装拓扑防御位（128+SIGKILL）
         case 2: return .specRejected("malformed worker arguments")
         case 3: return .specRejected("probe target VA out of the mapped image's bounds")

@@ -106,7 +106,13 @@ enum Clone {
 
         // 1. Pre-write: destination directory must be writable (admin /Applications or custom dir)
         guard fm.isWritableFile(atPath: dir.path) else {
-            throw CloneError.copyFailed("\(dir.path) 不可写——把 WeChat.app 放到可写目录后用 --app 指定该副本路径，或加 sudo 重试")
+            // 152 轮 lane2 P2-2：处方次序反转——sudo 优先此前会把用户引入
+            // root 属主克隆（后续 clone remove/launch 全要 sudo 且裸错无
+            // 处方）；拷到可写目录 --app 指定是零副作用路线。
+            throw CloneError.copyFailed("\(dir.path) 不可写——优先：把 WeChat.app 拷到可写目录"
+                + "（如 ~/Applications）后 `wxkeep clone create --app <副本路径>`；"
+                + "确实需要装回 /Applications 再用 sudo（克隆将属 root，"
+                + "后续 remove/launch 也须 sudo）")
         }
 
         // 2. Copy 到暂存名再 rename（110 轮修）：copyItem 非原子——340MB 级拷贝
@@ -178,6 +184,10 @@ enum Clone {
                 throw CloneError.resignFailed((sign.stderr + sign.stdout).prefix(200).description)
             }
         }
+        // 152 轮 lane2 P2-2：sudo 创建的克隆归还真实用户（Backup/RuntimeConfig/
+        // UpdateData 的既有纪律；此前 clone 链路一处 chown 都没有——root 属主
+        // 克隆让普通用户的 remove/launch 全部 EACCES 裸错）。非 root 直跑无操作。
+        RealUser.chownToRealUser(dest)
         return dest
     }
 

@@ -256,11 +256,16 @@ def main():
     scratch = tempfile.mkdtemp(prefix="l12-confusion-scratch-")
     out = ""
     for attempt in range(4):
-        r = subprocess.run(
-            ["swift", "test", "--disable-sandbox",
-             "-Xswiftc", "-load-plugin-library", "-Xswiftc", tm,
-             "--scratch-path", scratch, "--filter", "ConfusionMatrixReal"],
-            capture_output=True, text=True, cwd=ROOT, timeout=3600, env=env)
+        try:
+            r = subprocess.run(
+                ["swift", "test", "--disable-sandbox",
+                 "-Xswiftc", "-load-plugin-library", "-Xswiftc", tm,
+                 "--scratch-path", scratch, "--filter", "ConfusionMatrixReal"],
+                capture_output=True, text=True, cwd=ROOT, timeout=3600, env=env)
+        except subprocess.TimeoutExpired:
+            # 152 轮 lane1 P2-4（T-14 漏网兄弟）：转干净 FAIL，后续重试臂照常。
+            out = "✗ swift test 3600s 超时（挂死/机器过载；T-14 同族转干净报错）"
+            break
         out = r.stdout + r.stderr
         build_flake = "✘" not in out and ("Build failed" in out
                                           or "could not be found for macro" in out)

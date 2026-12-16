@@ -16,7 +16,7 @@ locate_x64_revoke.py — 为 Intel (x86_64) 微信自动定位防撤回 silent �
 
 只读分析 WeChat 二进制; --append 只改本工具链的 config.json (先自动备份)。
 """
-import re, json, struct, sys, os, shutil, subprocess, time
+import re, json, struct, sys, os, glob, shutil, subprocess, time
 
 import machutil
 
@@ -108,6 +108,13 @@ def main():
 
     if '--append' in sys.argv:
         cfg_path = sys.argv[sys.argv.index('--append') + 1]
+        # 152 轮 lane1 P3-5：dylib 直传/defaults read 失败 → build='?'/'' 可
+        # 入 SSOT（T-22/T-23 的漏网兄弟位点；parse_guard 同款门此处补齐）。
+        if not str(build).isdigit():
+            sys.exit(f'构建号不可判（{build!r}）——拒绝写入 SSOT；'
+                     '请传 .app 路径（defaults read 读 CFBundleVersion）')
+        # 152 轮 lane1 P2-1：读-改-写同轮的陈旧基线门。
+        cfg_mtime_ns = machutil.snapshot_mtime_ns(cfg_path)
         bak = cfg_path + '.bak.' + time.strftime('%Y%m%d%H%M%S')
         shutil.copy(cfg_path, bak)
         cfg = json.load(open(cfg_path))
@@ -133,10 +140,20 @@ def main():
                                   and (x.get('addr') in stale
                                        or (x.get('source') or '').startswith('recipe:')))]
         rev['entries'].append({'arch': 'x86_64', 'addr': format(entry_va, 'x'),
-                               'expected': expected, 'asm': PATCH_ASM,
+                               # 152 轮 lane1 P2-2：list 形（SSOT 全 2336 条
+                               # 皆 list；string 形会让 merge_staging 的
+                               # expected 交集判定退化为字符集比较）。
+                               'expected': [expected], 'asm': PATCH_ASM,
                                'source': 'recipe:revoke_x64'})
+        # 152 轮 lane1 P2-1/P2-3：陈旧基线门 + indent=1（与全仓写手一致——
+        # indent=2 会以纯格式差异重排 560KB SSOT，manifest 哈希失配）。
+        machutil.stale_write_guard(cfg_path, cfg_mtime_ns)
         machutil.atomic_write(cfg_path,
-                              json.dumps(cfg, indent=2, ensure_ascii=False))
+                              json.dumps(cfg, indent=1, ensure_ascii=False))
+        # 备份轮换 keep=3（111 轮先例，此前无轮换）
+        baks = sorted(glob.glob(cfg_path + '.bak.*'))
+        for old in baks[:-3]:
+            os.remove(old)
         print(f'\n已写入 {cfg_path} (原文件备份为 {bak})')
         print('下一步: 完全退出微信, 然后')
         print(f'  sudo ~/wechattweak-intel/wechattweak patch --app "{app}" --config {cfg_path} --variant silent --no-block-update')

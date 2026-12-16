@@ -26,6 +26,14 @@ python3 - "$ROOT" > "$TMPD/canonical.bin" <<'EOF'
 import base64, json, sys, os
 root = sys.argv[1]
 m = json.load(open(os.path.join(root, "manifest.json")))
+# 152 轮（lane3 P3-1/P3-5）：结构性键门——schema 必须 =1、generated_at
+# 必须在场且为非空串。缺失时本投影会产 `"generated_at":null` 而 Swift
+# 侧省键——独立验签器（PASS）与 CLI（invalid，152 轮起的结构门）结论
+# 相反的第三态分叉。fail-closed 与 Swift verify 同轮收口。
+if m.get("schema") != 1 or not isinstance(m.get("generated_at"), str) \
+        or not m.get("generated_at"):
+    sys.exit("结构性键缺失/不支持（schema=%r generated_at=%r）——"
+             "按无效清单拒验" % (m.get("schema"), m.get("generated_at")))
 # 与 Manifest.canonicalData / sign_manifest.py 同算法：sort_keys + 紧凑分隔
 # 149 轮（T-26 孪生漏网）：ensure_ascii=False——两签署工具 124/146 轮均已
 # 改，本独立验签器漏改：未来清单含非 ASCII 字符串时 canonical 不同 →

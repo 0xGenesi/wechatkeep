@@ -27,7 +27,12 @@ struct Doctor {
         let entitlementsOk: Bool
         let entitlementKeyCount: Int
         let restrictedEntitlements: Bool
-        let patchStates: [String: String]   // identifier → patched/pristine/mixed/unknown（仅本机架构切片）
+        /// identifier → patched/pristine/mixed/unknown（仅本机架构切片）。
+        /// 152 轮 lane2 P3-6：另三个机读值随形态出现——
+        /// `no-<arch>-entry`（fat 构建单架构 target 无本机切片，146）/
+        /// `leftover(<n>)`（恢复后残留位点计数，124）/ `clean`（恢复后零残留）。
+        /// GUI 侧按「非 patched 即 ◐」宽松判读，脚本消费方请按穷举处理。
+        let patchStates: [String: String]
         let manifest: String?              // verified/legacy/invalid:<reason>（数据供应链）
         /// nil = 无残留；否则为未确认写入事务的摘要（kind + 起始时间）。
         var journal: String? = nil
@@ -982,9 +987,23 @@ struct Doctor {
                     "runtimeRemove@\(started)", "\(sudo)wxkeep runtime remove")
         }
         if !buildDrift.isEmpty {
-            return (buildDrift + result.verdictLines, result.journalSummary,
-                    // C-01：漂移处方覆盖（update-data 是 restore/patch 的前置）
-                    "wxkeep update-data")
+            // C-01（145 轮勘误）：漂移在场时 patch/restore 对当前构建必报
+            // unsupportedBuild——update-data 是其前置，处方覆盖。152 轮
+            // lane2 P2-1：runtime 事务**不在该覆盖内**——update-data 全文件
+            // 零 PatchJournal 引用（既不清 journal 也不改 record.build !=
+            // cur 的漂移事实），runtime 收口需要的是 remove/重装（对换代后
+            // 新 bundle 走孤儿臂即可收敛）；覆盖成 update-data = 永不收敛的
+            // 死处方（GUI 一键执行后下次 doctor 原样复现，机器字段恒指向
+            // 错的那条）。runtime kind 保留 result 处方，drift 行措辞同步。
+            switch record.kind {
+            case .patch, .restore:
+                return (buildDrift + result.verdictLines, result.journalSummary,
+                        "wxkeep update-data")
+            case .runtimeInstall, .runtimeRemove:
+                return (["ℹ︎ journal 属于构建 \(record.build) 而当前微信已是 \(currentBuild ?? "?")，"
+                         + "runtime 收口不依赖 catalog 条目——按下方处方 remove/重装即可"]
+                        + result.verdictLines, result.journalSummary, result.nextCommand)
+            }
         }
         return result
     }

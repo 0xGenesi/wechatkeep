@@ -113,8 +113,21 @@ enum UpdateGuard {
     /// Restores update checks (user asked for it explicitly).
     @discardableResult
     static func enable() -> Bool {
-        // 用户明确要求恢复更新——改回检测标记一并清除（不再把后续的 1 判为「微信改回」）
-        try? FileManager.default.removeItem(at: markerURL)
+        // 用户明确要求恢复更新——改回检测标记一并清除（不再把后续的 1 判为「微信改回」）。
+        // 152 轮 lane2 P3-8：remove 失败此前 `try?` 静默——存量机器（146 修复
+        // 前 root 属主 marker + root 属主目录）删除必败，「微信改回」从此
+        // 永久假警报且与用户刚做的选择同屏矛盾。显式告警（与 146 P1-7 的
+        // disable 写失败告警对称）。
+        do {
+            try FileManager.default.removeItem(at: markerURL)
+        } catch let e as NSError where e.domain == NSCocoaErrorDomain
+            && e.code == CocoaError.Code.fileNoSuchFile.rawValue {
+            // marker 本就不在：正常路径，不告警
+        } catch {
+            Config.noteToStderr("⚠️ update-guard marker 删除失败（\(error.localizedDescription)）"
+                + "——「微信已把更新开关改回」检测将从此永久假警报；"
+                + "请手工删除：\(markerURL.path)")
+        }
         return apply(guarded: false)
     }
 

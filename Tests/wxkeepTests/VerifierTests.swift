@@ -716,5 +716,11 @@ extension VerifierTests {
     func ciEnvironmentMustHaveCLIProductBinary() {
         #expect(VerifierTests.wxkeepBinary != nil,
                 "CI 腿上 wxkeep CLI 二进制不可寻址（8 个 Verifier 集成测静默 skip）——检查 ci.yml 构建产物路径")
+        // 152 轮 lane4 P3：worker probe blocked 的分支也让 8 个集成测静默
+        // skip（environmentUnsuitable 的第二个析取项）——二进制在场但
+        // runner AMFI 收紧时守卫照绿。CI 上 probe 必须通（与 arm64-verify
+        // 工作流的 rwx 门同一判据）。
+        #expect(!VerifierTests.workerProbeBlocked,
+                "CI 腿上 worker RWX 探针被拒（集成测将静默 skip）——runner AMFI 政策变化，对照 arm64-verify 工作流 rwx 门")
     }
 }

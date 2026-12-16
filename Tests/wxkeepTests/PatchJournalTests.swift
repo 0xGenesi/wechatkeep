@@ -212,6 +212,41 @@ final class PatchJournalTests {
         #expect(g.nextCommand == "wxkeep runtime remove")
         #expect(g.journalSummary?.hasPrefix("runtimeRemove@") == true)
     }
+
+    // MARK: 152 轮 lane2 P2-1：build-drift 覆盖按 kind 分流
+
+    @Test func guidanceBuildDriftOverridesPatchRestoreWithUpdateData() {
+        // C-01 原语义保持：patch/restore 事务对换代后构建必报 unsupportedBuild
+        // （restore 收口同样需要 catalog 条目，145 勘误）——drift 覆盖处方
+        // = update-data。
+        let g = Doctor.interruptedTxGuidance(
+            journalExists: true, record: record(.patch), gatingStates: pristine,
+            sudoRequired: false, appPath: appPath, currentBuild: "270691")
+        #expect(g.verdictLines.first?.contains("270100") == true)
+        #expect(g.nextCommand == "wxkeep update-data")
+        let g2 = Doctor.interruptedTxGuidance(
+            journalExists: true, record: record(.restore), gatingStates: pristine,
+            sudoRequired: false, appPath: appPath, currentBuild: "270691")
+        #expect(g2.nextCommand == "wxkeep update-data")
+    }
+
+    @Test func guidanceBuildDriftKeepsRuntimePrescription() {
+        // 152 轮 P2-1：update-data 全文件零 PatchJournal 引用（既不清
+        // journal 也不改漂移事实）且 runtime 收口不依赖 catalog 条目——
+        // drift 覆盖成 update-data = 永不收敛死处方（GUI 一键执行后下次
+        // doctor 原样复现）。runtime kind 必须保留自身处方。
+        let g = Doctor.interruptedTxGuidance(
+            journalExists: true, record: record(.runtimeRemove), gatingStates: pristine,
+            sudoRequired: false, appPath: appPath, currentBuild: "270691")
+        #expect(g.nextCommand == "wxkeep runtime remove",
+                "runtime 漂移处方不得被 update-data 覆盖（死处方面）")
+        #expect(g.verdictLines.contains { $0.contains("runtime 收口不依赖 catalog 条目") })
+        let g2 = Doctor.interruptedTxGuidance(
+            journalExists: true, record: record(.runtimeInstall), gatingStates: pristine,
+            sudoRequired: false, appPath: appPath,
+            runtimeInjected: true, runtimeDylibExists: true, currentBuild: "270691")
+        #expect(g2.nextCommand == "wxkeep runtime remove")
+    }
 }
 
 // MARK: - 143 轮 A-1 回归锁

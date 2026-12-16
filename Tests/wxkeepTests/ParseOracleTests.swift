@@ -39,7 +39,11 @@ struct ParseOracleTests {
 
     static var assetsPresent: Bool {
         hostIsARM64
-            && FileManager.default.fileExists(atPath: "var/ab/270100_arm64.dylib")
+            // 152 轮 lane4 P3：CWD 相对路径在非仓库根 CWD 起 swift test 时
+            // 静默 skip（同文件 repoRoot/wxkeepBinary 用 #filePath 推根，自
+            // 不一致）——统一绝对路径。
+            && FileManager.default.fileExists(
+                atPath: repoRoot.appendingPathComponent("var/ab/270100_arm64.dylib").path)
             && corpusFiles.count >= 16
     }
 

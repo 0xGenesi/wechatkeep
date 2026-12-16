@@ -227,15 +227,30 @@ def main():
             if r.returncode != 0:
                 raise SystemExit(f'lipo 合成 fat 失败: {r.stderr.strip()[:120]}')
         else:
+            # 152 轮 lane1 P2-6：回落路径此前硬编码卷名 `/Volumes/微信 WeChat`
+            # 且无 mountpoint/finally——attach 失败不 detach、同卷名占用时挂到
+            # 「微信 WeChat 1」copy 抛错=已挂卷永久泄漏 + detach 误卸他人卷。
+            # 对齐 backfill/derive_from_zsbai：mkdtemp mountpoint + try/finally。
             dmgs = [p for p in os.listdir(os.path.join(ROOT, 'var/cdn'))
                     if p.endswith(f'_{build}.dmg')] if os.path.isdir(os.path.join(ROOT, 'var/cdn')) else []
             if not dmgs:
                 raise SystemExit(f'需要 {fat}/双 thin 或 var/cdn 的 dmg')
-            sh(['hdiutil', 'attach', '-nobrowse', '-readonly',
-                os.path.join(ROOT, 'var/cdn', dmgs[0]), '-quiet'])
-            src = '/Volumes/微信 WeChat/WeChat.app/Contents/Resources/wechat.dylib'
-            shutil.copy(src, fat)
-            sh(['hdiutil', 'detach', '/Volumes/微信 WeChat'])
+            import tempfile
+            mnt = tempfile.mkdtemp(prefix='wxkeep-vderiv-')
+            try:
+                r = sh(['hdiutil', 'attach', '-nobrowse', '-readonly',
+                        '-mountpoint', mnt,
+                        os.path.join(ROOT, 'var/cdn', dmgs[0]), '-quiet'])
+                if r.returncode != 0:
+                    raise SystemExit(f'dmg 挂载失败: {r.stderr.strip()[:120]}')
+                src = os.path.join(
+                    mnt, 'WeChat.app', 'Contents', 'Resources', 'wechat.dylib')
+                if not os.path.exists(src):
+                    raise SystemExit(f'挂载卷内无 wechat.dylib: {src}')
+                shutil.copy(src, fat)
+            finally:
+                sh(['hdiutil', 'detach', mnt, '-quiet'])
+                shutil.rmtree(mnt, ignore_errors=True)
 
     results = []
 
@@ -348,8 +363,12 @@ def main():
             check(f"hook parse arm64", format(int(h['hook_off'], 16), 'x'),
                   format(pe, 'x') if pe else None)
 
-    # thin-only 工件策略：合成的临时 fat 用完即删（18 构建全留会 +6GB）
+    # thin-only 工件策略：合成的临时 fat 用完即删（18 构建全留会 +6GB）。
+    # 152 轮 lane1 P3-3：中途异常此前泄漏 ~340MB——atexit 兜底（SIGKILL 面
+    # 与 finally 同级，正常/异常退出路径均覆盖；既有显式 unlink 保留）。
     if fat_synthesized and os.path.exists(fat):
+        import atexit
+        atexit.register(lambda p=fat: os.path.exists(p) and os.unlink(p))
         os.unlink(fat)
 
     print(f'\n===== {build} 回归验证 =====')

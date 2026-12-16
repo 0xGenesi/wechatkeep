@@ -28,11 +28,16 @@ def run_group(dylib, entries, retries=1):
     json.dump(entries, open(jf, "w"))
     for attempt in range(retries + 1):
         t0 = time.time()
-        r = subprocess.run(
-            ["swift", "test", "--filter", "BackfillRoundtrip"] + TM,
-            capture_output=True, text=True, cwd=ROOT, timeout=600, env=dict(
-                os.environ,
-                WXKEEP_BACKFILL_DYLIB=dylib, WXKEEP_BACKFILL_JSON=open(jf).read()))
+        try:
+            r = subprocess.run(
+                ["swift", "test", "--filter", "BackfillRoundtrip"] + TM,
+                capture_output=True, text=True, cwd=ROOT, timeout=600, env=dict(
+                    os.environ,
+                    WXKEEP_BACKFILL_DYLIB=dylib, WXKEEP_BACKFILL_JSON=open(jf).read()))
+        except subprocess.TimeoutExpired:
+            # 152 轮 lane1 P2-4（T-14 漏网兄弟）：转干净 FAIL，后续组继续
+            #（此前的裸抛会死在中途，后续组全不跑）。
+            return False, "swift test 600s 超时（挂死/机器过载；T-14 同族转干净报错）"
         dur = time.time() - t0
         out = r.stdout + r.stderr
         if "skipped:" in out:

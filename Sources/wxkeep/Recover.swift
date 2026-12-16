@@ -219,6 +219,14 @@ extension Wxkeep.DbKeysCommand {
                 ftsUser2Sid[account] = mapping
             }
             guard !ftsUser2Sid.isEmpty else {
+                // 152 轮 lane2 P3-10：密钥缺失（ftsKeyMissing 非空）与「本机
+                // 微信根本不产 message_fts.db」是两个案子——后者 dbkeys capture
+                // 造不出 FTS 库，重试死循环。无库态独立成案，不给 capture 处方。
+                if ftsKeyMissing.isEmpty {
+                    throw ValidationError("本机微信未产出 message_fts.db（FTS 全文索引库）"
+                        + "——撤回复原依赖该库，当前不可用（非密钥问题，dbkeys capture 无济于事）。"
+                        + "微信版本/配置不产 FTS 库时此功能天然缺席。")
+                }
                 throw ValidationError(DbKeysFiles.unavailableKeyMessage(
                     db: "message_fts.db", account: ftsKeyMissing.joined(separator: "、"),
                     storeURL: resolvedStore.url, store: store)

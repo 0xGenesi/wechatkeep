@@ -5,8 +5,18 @@ on:
     branches: ["**"]
   pull_request:
 
+# 152 轮 lane4 P3：push+PR 双触发下同一 commit 跑两遍全量矩阵；并发组把
+# 同 ref 的过时 run 取消（节省 Rosetta 腿加倍）。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
+    # 152 轮 lane4 P3：build 腿全步骤只读——显式收窄 token 权限（默认可能
+    # read/write）；重签 job 单独声明 contents: write。
+    permissions:
+      contents: read
     name: Swift ${{ matrix.os }} / Xcode ${{ matrix.xcode }}
     strategy:
       fail-fast: false
@@ -33,6 +43,14 @@ jobs:
         run: |
           swift --version
           sw_vers
+      - name: "Guard - data invariants (L18) + version map coverage"
+        # 152 轮 lane3 P3-6：L18 此前只活在本地 make——watcher auto-PR 直接
+        # 改 config.json 后开 PR，指纹/白名单漂移要到下次本地 family-invariants
+        # 才红。纯 json 机检秒级，push/PR 全腿前置（在 Build 之前快速失败）。
+        # INV8/version_map --check 同轮入列（构建号→显示名 SSOT 覆盖门）。
+        run: |
+          python3 tools/verify_family_invariants.py
+          python3 tools/version_map.py --check
       - name: "Guard - no private key material tracked"
         run: |
           match=$(git ls-files -z | xargs -0 grep -lI "BEGIN [A-Z ]*PRIVATE KEY" 2>/dev/null || true)
@@ -105,11 +123,25 @@ jobs:
       - name: Release build (universal smoke)
         if: matrix.full == '1'
         run: swift build -c release
+      - name: "Guard - GUI app compiles"
+        # 152 轮 lane4 P2：GUI（tools/GUI 独立包）此前零编译零测试——语法
+        # 错误只能等用户本机构建才炸。CI 只编译不测（无 test target），
+        # 与 GUI「只读展示+命令代备」的定位匹配。
+        run: swift build --package-path tools/GUI
       - name: CLI smoke
         if: matrix.full == '1'
         run: |
           .build/release/wxkeep --help
-          .build/release/wxkeep versions || true   # no WeChat on runners: expect a clean error
+          # no WeChat on runners: expect a clean error（152 轮 lane4：退出码
+          # 窄断言——crash（SIGSEGV=139）此前与 clean error 同被吞）
+          set +e
+          .build/release/wxkeep versions
+          rc=$?
+          set -e
+          if [ "$rc" -gt 2 ]; then
+            echo "::error::wxkeep versions 异常退出 $rc（>2 = 崩溃形态而非干净报错）"
+            exit 1
+          fi
 
   manifest-sign:
     name: Sign data manifest
@@ -149,7 +181,9 @@ jobs:
           trap 'rm -f "$KEYFILE"; rm -rf "$SIGNENV"' EXIT
           printf '%s' "$RELEASE_SIGNING_KEY" > "$KEYFILE"
           python3 -m venv "$SIGNENV"
-          "$SIGNENV/bin/pip" install --quiet pynacl
+          # 152 轮 lane4 P2：钉版——持 RELEASE_SIGNING_KEY 的进程每周自动吃
+          # PyPI 新版 pynacl 是供应链面；1.5.0 为现役锁定版（升版=显式改动）。
+          "$SIGNENV/bin/pip" install --quiet "pynacl==1.5.0"
           # 147 轮：min_cli 必须随每次 CI 重签保持——缺省签名会把清单里的
           # min_cli 键剥掉（20:01 的 bot 提交实证），CLI 落后提示面随之失明。
           # SSOT = WxkeepVersion.current（与 CLI/Formula/dylib 串的三面同步

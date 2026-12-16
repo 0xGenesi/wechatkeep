@@ -267,6 +267,8 @@ def mount_layout(dmg_path):
         # 下一次挂载（plist 竞态根因之一）
         if run(["/usr/bin/hdiutil", "detach", mount]).returncode != 0:
             run(["/usr/bin/hdiutil", "detach", mount, "-force"])
+        import shutil as _sh
+        _sh.rmtree(mount, ignore_errors=True)   # 152 轮 lane1 P3-2：挂载点目录本体同步清理
 
 
 SLOT_SUFFIX = {"res": "", "fw": "_fw", "main": "_main"}

@@ -169,8 +169,12 @@ enum Shell {
         FileManager.default.createFile(atPath: errURL.path, contents: nil)
         let outHandle = try? FileHandle(forWritingTo: outURL)
         let errHandle = try? FileHandle(forWritingTo: errURL)
-        process.standardOutput = outHandle ?? nil
-        process.standardError = errHandle ?? nil
+        // 152 轮 lane2 P3-4：TEMP 文件创建失败（TMPDIR 不可写/ENOSPC）此前
+        // 落 `?? nil` = 子进程输出继承父 stdout——doctor --json 的机读合同被
+        // codesign/spctl 输出污染。fail-closed：丢输出（nullDevice）优于污染
+        // 机读流。
+        process.standardOutput = outHandle ?? FileHandle.nullDevice
+        process.standardError = errHandle ?? FileHandle.nullDevice
         defer {
             try? outHandle?.close()
             try? errHandle?.close()

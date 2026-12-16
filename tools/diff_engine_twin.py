@@ -334,7 +334,14 @@ def legal(slot, data):
 
 def run_cli(cli, args, env_extra):
     env = dict(os.environ); env.update(env_extra)
-    p = subprocess.run([cli] + args, capture_output=True, text=True, env=env, timeout=120)
+    try:
+        p = subprocess.run([cli] + args, capture_output=True, text=True, env=env, timeout=120)
+    except subprocess.TimeoutExpired as e:
+        # 152 轮 lane1 P2-4（T-14 漏网兄弟）：CLI 挂死此前裸抛杀整轮差分——
+        # 转非零返回码（差分判 FAIL 行）继续跑余下 trials。
+        out = (e.stdout or "") if isinstance(e.stdout, str) else ""
+        err = (e.stderr or "") if isinstance(e.stderr, str) else ""
+        return 124, out + err + "\n(twin-run 120s 超时——按 FAIL 计)"
     return p.returncode, p.stdout + p.stderr
 
 def read_at(path, off, length):

@@ -43,11 +43,28 @@ QUARANTINED_BUILDS = {
     "34817", "34371", "32288", "32281", "31960", "31927",
 }
 
-# per-binary 拆分先例（同 identifier 双 target）：3.x 线 keeptip 双位 +
-# 37335 revoke 双位。undo 臂按 Engine 语义只还原 first —— 已知边界非缺陷。
-DUP_ID_BUILDS = {
-    "269363", "269362", "269336", "42530", "41754", "39917", "38959", "37335",
+# INV7（152 轮 lane3 P2-2）：跨 identifier 同址的变体耦合族——这些对在
+# variant 互斥 + 归一化耦合（INV2）下运行期单写，同址合法。族外同址一律
+# 要求白名单（Patcher overlap 门是 per-identifier 的，计划期互相不可见）。
+INV7_VARIANT_FAMILY = {"revoke", "revoke-keeptip", "revoke-keeptip2"}
+INV7_WHITELIST = {
+    # 3.x 早期 update 域（32288/32281）：automaticallyDownloadsUpdates 与
+    # canCheckForUpdate 同址 1001f59e0（同 asm、同 quarantine 态）——现值
+    # 幂等无害；merge 事故若造出新分歧（last-writer-wins 形态）由此门拦。
+    ("32288", "", "arm64", "1001f59e0"),
+    ("32281", "", "arm64", "1001f59e0"),
 }
+
+
+# INV4（152 轮 lane3 P2-1 形态升级）：同构建同 identifier 多 target 不再
+# 用静态构建白名单——改按形态判定，两形合法：
+#   ① per-binary 拆分：不同 binary 各一套位点（37335 revoke 先例：
+#      Resources/Frameworks 双 dylib——旧注释误把 269363 系归入此类）；
+#   ② 同 binary 纯重复：entries payload 逐字节全等（269363 系 ×5——历史
+#      merge 事故产物，引擎幂等无害；旧白名单的「拆分」语义为误诊凝固，
+#      本门使「意外重复」与「合法重复」重新可分）。
+# 同 binary 且 payload 有差 = 意外重复（真伤，一律红）。
+
 
 EXPECTED_TOTALS = {"builds": 141, "entries": 2410}   # 151 轮：270691 (4.2.1.99) day-0 ×23 入目（140/2387 → +1/+23）
 
@@ -174,11 +191,25 @@ def main():
                         problems.append(f"INV3 {build} {tid}@{e['addr']}: 不可还原条目"
                                         f"不在 133 续㊃ 白名单")
 
-        # INV4 重复 identifier
-        dups = [k for k, c in collections.Counter(
-            t["identifier"] for t in v["targets"]).items() if c > 1]
-        if dups and build not in DUP_ID_BUILDS:
-            problems.append(f"INV4 {build}: 重复 identifier {dups} 不在白名单")
+        # INV4 重复 identifier（152 轮形态升级，见顶部注释）：两形合法
+        # ——①per-binary 拆分 ②同 binary 纯重复（payload 全等）。
+        idents = collections.defaultdict(list)
+        for t in v["targets"]:
+            idents[t["identifier"]].append(t)
+        for ident, ts in idents.items():
+            if len(ts) < 2:
+                continue
+            by_bin = collections.defaultdict(list)
+            for t in ts:
+                by_bin[t.get("binary", "")].append(t)
+            for binary, bts in by_bin.items():
+                if len(bts) < 2:
+                    continue   # 单 target 的 binary 归 ①
+                payloads = {json.dumps(t["entries"], sort_keys=True) for t in bts}
+                if len(payloads) > 1:
+                    problems.append(
+                        f"INV4 {build} {ident}: 同 binary {binary or '<空>'} 的 "
+                        f"{len(bts)} 个 target payload 有差（意外重复，非拆分/纯重复）")
 
         # INV6 target 内 (arch, addr) 唯一
         for t in v["targets"]:
@@ -186,6 +217,25 @@ def main():
             for k, c in keys.items():
                 if c > 1:
                     problems.append(f"INV6 {build} {t['identifier']}: {k} ×{c} 重叠")
+
+        # INV7 跨 identifier 同址（152 轮 lane3 P2-2）：同构建同 binary 同
+        # (arch,addr) 落在变体耦合族之外 ≥2 个 identifier 下 = 计划期互相
+        # 不可见的重叠双写面（Patcher overlap 门 per-identifier）。白名单
+        # 外即红。
+        xidx = collections.defaultdict(set)
+        for t in v["targets"]:
+            for e in t["entries"]:
+                xidx[(t.get("binary", ""), e.get("arch"), e["addr"])].add(t["identifier"])
+        for k, idents_set in xidx.items():
+            if len(idents_set) < 2:
+                continue
+            if idents_set <= INV7_VARIANT_FAMILY:
+                continue
+            if (str(build), k[0], k[1], k[2]) in INV7_WHITELIST:
+                continue
+            problems.append(
+                f"INV7 {build} {k[1]}@{k[2]} (binary={k[0] or '<空>'}): 跨 identifier "
+                f"同址 {'+'.join(sorted(idents_set))} 不在变体族/白名单")
 
         seen_fp[fingerprint(v)] += 1
 
@@ -206,6 +256,21 @@ def main():
     if total_entries != EXPECTED_TOTALS["entries"]:
         problems.append(f"总量漂移: entries {total_entries} ≠ {EXPECTED_TOTALS['entries']}")
 
+    # INV8 版本映射全覆盖（152 轮 lane3 P1-1）：catalog 每个构建必须在
+    # tools/version_map.json（SSOT）有键——值可为 null（无确证显示名，
+    # 矩阵诚实 ?）；gen_matrix 与 arm64-verify 工作流同读此表，缺键 =
+    # COMPATIBILITY 出 "?" 或 acceptance dispatch exit 1。反向（陈旧键）
+    # 也在 version_map.py --check 报，此处只查正向全覆盖。
+    try:
+        with open(os.path.join(ROOT, "tools", "version_map.json"), encoding="utf-8") as f:
+            vmap = set(json.load(f)["map"])
+        for v in versions:
+            if str(v.get("version")) not in vmap:
+                problems.append(f"INV8 {v.get('version')}: 构建号不在 version_map.json"
+                                "（补条目；无确证显示名填 null）")
+    except (OSError, ValueError, KeyError) as exc:
+        problems.append(f"INV8 version_map.json 不可读/形态坏: {exc}")
+
     os.makedirs(args.log_dir, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     log_path = os.path.join(args.log_dir, f"family-invariants-{ts}.txt")
@@ -215,7 +280,7 @@ def main():
         verdict = "L18 FAIL" if problems else "L18 PASS"
         line = (f"{verdict} builds={len(versions)} fingerprints={len(seen_fp)} "
                 f"quarantined_whitelist={len(QUARANTINED_BUILDS)} "
-                f"dup_id_whitelist={len(DUP_ID_BUILDS)} entries={total_entries}")
+                f"inv7_whitelist={len(INV7_WHITELIST)} entries={total_entries}")
         log.write(line + "\n")
     print(line)
     print(f"台账: {log_path}")

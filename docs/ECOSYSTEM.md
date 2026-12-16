@@ -143,3 +143,29 @@
 - RC 26C60 → 正式 26C62（+2）；**SIP/AMFI/安全启动无已知变化**（Mr. Macintosh / eclecticlight 双源）。268 CVE（单点版本纪录）无 in-the-wild 利用。
 - **隐私设置大改**（12-16 eclecticlight 专文）：新全局权限「System & App Protection Override」、Full Disk Access 三重确认+红色徽标摩擦——**未触及 App Management/TCC 内部**，对本品写入+重签链路暂无直接威胁；FDA 摩擦值得后续观察。本机 27.2 在役；27.3 实机例行冒烟归入下次用户窗口。
 - Windows 线参照：4.2.1.53（12-14，cscnk52 镜像）——11-24 才发布的 Windows 4.2.1 线 20 天追到 .53，无 4.2.2/5.x 跳跃信号；移动线 8.0.81 无关联信号。
+
+## 10. 2026-12-17 增补（152 轮全网复调研）
+
+### 10.1 版本动态——无新构建；竞品版图再刷
+
+- **CDN tip 维持 270691**（官方归档 + zsbai 已于 12-16 02:47Z 收录 4.2.1.99；前向 270692+ 全 404）；观察名单 **270627/270416 官方归档仍 404**（range 探测复验）。Windows 归档（zsbai v-前缀 tag）停在 4.1.7（2026-01-31）；官网 pc.weixin.qq.com 当前 4.2.1，无 4.2.2。
+- **zengtianli tip=270690**（12-12 commit；PR #14 已合并 12-10）——落后官方 CDN 两个 day；WCRefine 代码内 270691 零命中（tip=270690，v1.0.7-1.0.9 三连发 12-12~12-15：表情保存/消息解密/wxid 搜索/防撤回提示增强 + 企业微信 chatroom 兼容 + 缓存 1024→8192；六周 201→218★）。**gen5 线的开源侧真空仍在**（day-0 当日仅 X1a0He 2.19.0 与本品覆盖 .99，12-17 复验未变）。
+- **X1a0He 2.19.0（12-16）追平 270691**；#227（codex RPA 被检测退出）闭环（12-15 预告→12-16 「已处理」=「屏蔽自动化采集」上线）；#229（12-16）防撤回在 4.2.1.97 正常（转发子功能失效）——跨工具第三点互证 gen5 线稳定。
+- **上游 sunnyyoung/WeChatTweak-macos 停更但未死透**：12-11 出现未合并 PR #1045（4.2.1/270627 防撤回+多开）与 #1047（MAS 270416 arm64）——270416 的 MAS 取证航线 + 270627 补丁点两处社区参考（观察名单入库时直接可对照）。
+
+### 10.2 可借鉴实践（证据在手，择机落地/已登记）
+
+- **WCRefine 的 per-build 补丁剖面表**（`Sources/WCRPatchProfiles.h`）：每构建 shortVersion+buildVersion+**wechat.dylib 全文件 SHA-256**+patchAddress+expectedBytes+消息结构偏移表（revoketime +0x288、灰字双写 0x4d20524/0x4d20530 等）。与本品的 UUID 门+expected 门+hooks 行同构但无函数级身份门（func_size/anchor）——**本品严格超集**，无行动项；其「跳过 270627」佐证该构建的 arm64 位点仅 zengtianli PR#14 一家公开。
+- **上游 PR #1045 的重签发现（登记，不跟改）**：ad-hoc 重签时保留腾讯 `com.apple.application-identifier` / `com.apple.developer.team-identifier` 会触发 **Taskgated Invalid Signature**（需剥除后重签）。**本品实证相悖**：v1 补丁+全量 entitlement 保留的重签在役数月（含 macOS 27.2 实机、clone 链 `--preserve-metadata=entitlements`）从未见 Taskgated 态——按证据驱动纪律不改 Resigner 行为；落点=若未来真机出现 `Namespace CODESIGNING`/Taskgated 崩溃报告，这两个 entitlement 是第一嫌疑（doctor AMFI verdict 的既有处方可直接扩展）。
+- **PR #1047 写入纪律**：写入前校验原始指令字节 + 重签后 `codesign --verify --deep --strict` 严格校验——**本品既有流程已严格超集**（expected 门 + Resigner step 4 同款校验），无行动项。
+
+### 10.3 风控温度计（12-17 判读）
+
+- **防撤回面连续三月+零服务端信号**（X1a0He issue 区风控关键词全量检索无新案例）。
+- **新变量**：「屏蔽自动化采集」12-16 上线后 1-2 周是关键观察窗——客户端对抗公开化后是否引发服务端侧新信号；wxkeep 不做自动化功能，但该检测面演化影响整体风控温度判断。
+- DMCA 第四季确认未现：12 月上半月 125 份**零 WeChat/Tencent 命中**（11 月 195 份同样零）；**一处旧口径修正**——10-13 存在 1 份腾讯 §1201 notice（`sunhanaix/pc_wechat_exp` 密钥提取类，全网 222 仓连坐下架），属第二季 db 导出类的延迟条目、非防撤回；2026 全年 WeChat 相关 notice 全部落在 db 导出类，防撤回自始零。12 月新仓库监测：仅 Alllynnn/wechat-kit（db 导出类，0★）——监管火力画像不变。
+
+### 10.4 系统面
+
+- **macOS 27.3 正式版（26C62，12-14）安全内容复核**：131 组件条目无 SIP/W^X 变化；AMFI 仅 1 项提权逻辑修复（CVE-2026-132369）；两处 Gatekeeper 绕过修复（CVE-2026-132289 ZIP quarantine / CVE-2026-132298）——对本品注入+重签链路**无结构性影响**；27.3 实机例行冒烟维持「用户窗口」。
+- **27.4 beta 未出**（预计 2027-01 中旬）；Xcode 27.3 RC 27C47 在役（正式版未发），无 Swift Testing/工具链 break 报告。

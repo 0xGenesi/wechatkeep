@@ -13,6 +13,12 @@ on:
     - cron: "0 7 * * *"   # 07:00 UTC（zsbai 归档流水线之后）
   workflow_dispatch:
 
+# 152 轮 lane4 P3：cron 与手动 dispatch 重叠时同名分支 force-refresh 竞态
+#（顺序幂等已处理，并发窗口小）——并发组消掉。
+concurrency:
+  group: watch-wechat
+  cancel-in-progress: false
+
 jobs:
   watch:
     runs-on: macos-15
@@ -32,8 +38,16 @@ jobs:
           # --cdn-probe：zsbai 之外的官方 CDN 线性探测（270131/270132 漏报
           # 教训——热修通道构建 zsbai 漏收时 watch 也能发现；锚点缺失/映射
           # 非线性/CDN 不可达时探测安静跳过，不影响 zsbai 主路径）。
-          curl -sf --max-time 60 "https://api.github.com/repos/zsbai/wechat-versions/releases?per_page=15" \
-            -o /tmp/zsbai_releases.json || true
+          # 152 轮 lane4 P2：`|| true` 吞掉 zsbai API 全断——releases.json
+          # 缺失 → 脚本 except 空 releases → cdn_probe 无锚点安静跳过 →
+          # 「无新构建」绿收场，双通道同时失明且 failure-tracking issue 不
+          # 触发（正是其注释里「新构建可能在无人知晓中漏掉」的活形态）。
+          # 失败不再吞：curl rc≠0 即失败退出，让 failure issue 接住。
+          if ! curl -sf --max-time 60 "https://api.github.com/repos/zsbai/wechat-versions/releases?per_page=15" \
+            -o /tmp/zsbai_releases.json; then
+            echo "::error::zsbai releases API 拉取失败（GitHub API 侧或网络）——本轮双探测通道全盲，按失败收场"
+            exit 1
+          fi
           python3 tools/watch_new_builds.py /tmp/zsbai_releases.json config.json --cdn-probe > /tmp/new_builds.txt
           if [ -s /tmp/new_builds.txt ]; then
             echo "new builds:"; cat /tmp/new_builds.txt
@@ -252,9 +266,23 @@ jobs:
               // 常见形态：「GitHub Actions is not permitted to create or
               // approve pull requests」——仓库设置问题，分支推送（contents:write）
               // 不受影响。降级转 issue，不为告警通道的配置缺口毁掉整轮。
-              core.setOutput('failed', '1');
-              core.setOutput('reason', String(e.message).slice(0, 300));
-              core.warning('PR 创建失败，转 fallback issue：' + e.message);
+              // 152 轮 lane4 P3：addLabels 失败此前同被 catch → failed=1 →
+              // fallback issue 正文谎称「PR 创建失败」（PR 实际已存在）——
+              // 先复核 PR 是否真的在，不在才置 failed。
+              let prOk = false;
+              try {
+                await github.rest.pulls.get({
+                  owner: context.repo.owner, repo: context.repo.repo,
+                  pull_number: pr.data.number });
+                prOk = true;
+              } catch (_) { /* PR 不可达 = 创建确实失败 */ }
+              if (!prOk) {
+                core.setOutput('failed', '1');
+                core.setOutput('reason', String(e.message).slice(0, 300));
+                core.warning('PR 创建失败，转 fallback issue：' + e.message);
+              } else {
+                core.warning('PR 已创建但打标签失败（非阻塞）：' + e.message);
+              }
             }
       - name: Fallback tracking issue (no entries / PR failed)
         # 触发面：① 配方未命中（opened=no）② PR 步骤失败/被权限拒绝

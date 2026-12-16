@@ -69,13 +69,23 @@ def main():
     import tempfile
     scratch = tempfile.mkdtemp(prefix="l2-fresh-scratch-")
     out = ""
+    r = None
     for attempt in range(5):
-        r = subprocess.run(["swift", "test", "--disable-sandbox",
-                            "-Xswiftc", "-load-plugin-library", "-Xswiftc", tm,
-                            "--scratch-path", scratch,
-                            "--filter", "L2Reversibility"],
-                           capture_output=True, text=True, cwd=ROOT,
-                           timeout=3600, env=env)
+        try:
+            r = subprocess.run(["swift", "test", "--disable-sandbox",
+                                "-Xswiftc", "-load-plugin-library", "-Xswiftc", tm,
+                                "--scratch-path", scratch,
+                                "--filter", "L2Reversibility"],
+                               capture_output=True, text=True, cwd=ROOT,
+                               timeout=3600, env=env)
+        except subprocess.TimeoutExpired as e:
+            # 152 轮 lane1 P2-4（146 轮 T-14 的漏网兄弟位点）：3600s 超时
+            # 此前裸抛杀整轮且 scratch 残留——转干净 FAIL 输出走统一收尾
+            # （scratch rmtree 在下方 finally 语义内照跑）。
+            out = (e.stdout or "") if isinstance(e.stdout, str) else ""
+            out += "\n✗ swift test 3600s 超时（挂死/机器过载；T-14 同族转干净报错）"
+            r = None
+            break
         out = r.stdout + r.stderr
         build_flake = "✘" not in out and ("Build failed" in out
                                           or "could not be found for macro" in out)
@@ -91,15 +101,16 @@ def main():
     open(log, "a" if args.resume and done else "w").write(out)
     shutil.rmtree(scratch, ignore_errors=True)   # scratch 自清（2026-11-03 实证遗留 291MB）
     oks = len(re.findall(r"^L2 .*sha256 恒等 ✓$", out, re.M))
-    print(f"构建通过 {oks}/{len(plan)}；swift test 退出码 {r.returncode}；证据 → {log}")
+    rc = r.returncode if r is not None else 1
+    print(f"构建通过 {oks}/{len(plan)}；swift test 退出码 {rc}；证据 → {log}")
     print("\n".join(re.findall(r"^L2 .*$", out, re.M)))
-    if oks != len(plan) or r.returncode != 0:
+    if oks != len(plan) or rc != 0:
         # 2026-11-03 实证：91% 容量 + swap 9G 机器上 ENOSPC（备份拒写=防线
         # 按设计工作）+ 首跑无摘要硬杀（毒杀进程 defer 不跑 → /tmp 残留）。
         # 失败面三要素如实可见：退出码（负值=信号杀）/✘ 摘要/磁盘水位。
         df = subprocess.run(["df", "-g", "/tmp"], capture_output=True, text=True)
         print(f"失败诊断：✘ 行 {len(re.findall(r'✘', out))}；磁盘余量\n{df.stdout}")
-    sys.exit(0 if oks == len(plan) and r.returncode == 0 else 1)
+    sys.exit(0 if oks == len(plan) and rc == 0 else 1)
 
 
 if __name__ == "__main__":

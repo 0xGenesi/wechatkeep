@@ -28,22 +28,22 @@
 | 270350 | 4.2.0.14 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
 | 270349 | 4.2.0.13 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
 | 270348 | 4.2.0.12 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
-| 270346 | ? | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
+| 270346 | 4.2.0.10 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
 | 270345 | 4.2.0.9 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
-| 270344 | ? | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
-| 270343 | ? | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
-| 270342 | ? | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
-| 270341 | ? | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
-| 270340 | ? | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
+| 270344 | 4.2.0.8 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
+| 270343 | 4.2.0.7 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
+| 270342 | 4.2.0.6 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
+| 270341 | 4.2.0.5 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
+| 270340 | 4.2.0.4 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
 | 270152 | 4.1.15.72 | x86_64 | — | — | x86_64/arm64 | — |  |
-| 270135 | ? | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
-| 270134 | ? | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
-| 270133 | ? | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
-| 270132 | ? | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
-| 270131 | ? | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
-| 270102 | ? | x86_64/arm64 | x86_64/arm64 | — | x86_64 | — | CDN 归档派生（derive_build_from_cdn 全套：revoke/guard/keeptip 双架构/update 8 点） |
-| 270101 | ? | x86_64/arm64 | x86_64/arm64 | — | x86_64 | — | CDN 归档派生（derive_build_from_cdn 全套：revoke/guard/keeptip 双架构/update 8 点） |
-| 270100 | 4.1.15 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
+| 270135 | 4.1.15.55 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
+| 270134 | 4.1.15.54 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
+| 270133 | 4.1.15.53 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
+| 270132 | 4.1.15.52 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
+| 270131 | 4.1.15.51 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
+| 270102 | 4.1.15.22 | x86_64/arm64 | x86_64/arm64 | — | x86_64 | — | CDN 归档派生（derive_build_from_cdn 全套：revoke/guard/keeptip 双架构/update 8 点） |
+| 270101 | 4.1.15.21 | x86_64/arm64 | x86_64/arm64 | — | x86_64 | — | CDN 归档派生（derive_build_from_cdn 全套：revoke/guard/keeptip 双架构/update 8 点） |
+| 270100 | 4.1.15.20 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
 | 270099 | 4.1.15.19 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
 | 270098 | 4.1.15.18 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
 | 270097 | 4.1.15.17 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
@@ -84,15 +84,15 @@
 | 269364 | 4.1.12.52 | x86_64/arm64 | x86_64/arm64 | — | x86_64/arm64 | — |  |
 | 269363 | 4.1.12.51 | x86_64/arm64 | arm64 | — | x86_64/arm64 | — |  |
 | 269362 | 4.1.12.50 | x86_64/arm64 | arm64 | — | x86_64/arm64 | — |  |
-| 269341 | ? | x86_64/arm64 ⚠︎ | arm64 | — | arm64 | x86_64 ⚠︎ | 2 entries lack expected bytes (quarantined) |
-| 269340 | ? | x86_64/arm64 ⚠︎ | arm64 | — | arm64 | x86_64 ⚠︎ | 2 entries lack expected bytes (quarantined) |
-| 269338 | ? | x86_64/arm64 ⚠︎ | arm64 | — | arm64 | x86_64 ⚠︎ | 2 entries lack expected bytes (quarantined) |
-| 269337 | ? | x86_64 ⚠︎ | — | — | — | x86_64 ⚠︎ | 2 entries lack expected bytes (quarantined) |
+| 269341 | 4.1.12.29 | x86_64/arm64 ⚠︎ | arm64 | — | arm64 | x86_64 ⚠︎ | 2 entries lack expected bytes (quarantined) |
+| 269340 | 4.1.12.28 | x86_64/arm64 ⚠︎ | arm64 | — | arm64 | x86_64 ⚠︎ | 2 entries lack expected bytes (quarantined) |
+| 269338 | 4.1.12.26 | x86_64/arm64 ⚠︎ | arm64 | — | arm64 | x86_64 ⚠︎ | 2 entries lack expected bytes (quarantined) |
+| 269337 | 4.1.12.25 | x86_64 ⚠︎ | — | — | — | x86_64 ⚠︎ | 2 entries lack expected bytes (quarantined) |
 | 269336 | 4.1.12.24 | x86_64/arm64 | arm64 | — | x86_64/arm64 | — |  |
-| 269335 | ? | x86_64 ⚠︎ | — | — | — | x86_64 ⚠︎ | 2 entries lack expected bytes (quarantined) |
-| 269334 | ? | arm64 | arm64 | — | arm64 | — |  |
-| 269333 | ? | arm64 | arm64 | — | arm64 | — |  |
-| 269332 | ? | arm64 | arm64 | — | arm64 | — |  |
+| 269335 | 4.1.12.23 | x86_64 ⚠︎ | — | — | — | x86_64 ⚠︎ | 2 entries lack expected bytes (quarantined) |
+| 269334 | 4.1.12.22 | arm64 | arm64 | — | arm64 | — |  |
+| 269333 | 4.1.12.21 | arm64 | arm64 | — | arm64 | — |  |
+| 269332 | 4.1.12.20 | arm64 | arm64 | — | arm64 | — |  |
 | 269136 | 4.1.11 | arm64 | arm64 | — | — | — |  |
 | 269111 | 4.1.11 | x86_64/arm64 ⚠︎ | arm64 | — | — | x86_64 ⚠︎ | 2 entries lack expected bytes (quarantined) |
 | 269110 | 4.1.11 | x86_64/arm64 ⚠︎ | arm64 | — | arm64 | x86_64 ⚠︎ | 2 entries lack expected bytes (quarantined) |

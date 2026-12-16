@@ -228,4 +228,69 @@ final class ManifestTests {
         #expect(Manifest.minCliNotice(collectedManifest: nil, current: "0.1") == nil,
                "清单字节缺席不提示（best-effort 不拆主流程）")
     }
+
+    // MARK: 152 轮 lane3 P3-1/P3-5：结构性键门（schema==1 + generated_at 在场）
+
+    /// 结构键缺失 = invalid（即使签名本身可验）——schema 是此前的死字段、
+    /// generated_at 缺失会造成 Python(null)/Swift(省键) canonical 第三态分叉，
+    /// 独立验签器与 CLI 结论相反。fail-closed 与 tools/verify_manifest_openssl.sh
+    /// 同轮收口（151 教训：改 canonical 域必须 grep 全部实现）。
+    @Test func structuralKeysRequiredEvenWithValidSignature() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wxkeep-manifest-struct-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try #"[]"#.write(to: dir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+        try "{}".write(to: dir.appendingPathComponent("signatures.json"), atomically: true, encoding: .utf8)
+        let key = Curve25519.Signing.PrivateKey()
+        let pubB64 = key.publicKey.rawRepresentation.base64EncodedString()
+
+        func writeManifest(_ json: String) throws {
+            let obj = try JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any]
+            let m = Manifest.LoadedManifest(
+                schema: obj["schema"] as? Int ?? 0,
+                generatedAt: obj["generated_at"] as? String,
+                files: obj["files"] as? [String: String] ?? [:],
+                minCli: obj["min_cli"] as? String)
+            let sig = try key.signature(for: Manifest.baseCanonicalData(m)!)
+            try json.write(to: dir.appendingPathComponent("manifest.json"), atomically: true, encoding: .utf8)
+            try sig.base64EncodedString().write(to: dir.appendingPathComponent("manifest.sig"), atomically: true, encoding: .utf8)
+        }
+
+        // schema 漂移（2）——即便对本侧 canonical 签名可验，也拒载
+        try writeManifest(#"{"schema":2,"generated_at":"T","files":{}}"#)
+        if case .invalid(let why) = Manifest.verify(directory: dir, publicKeyB64: pubB64) {
+            #expect(why.contains("schema"))
+        } else { Issue.record("schema≠1 必须 invalid") }
+
+        // generated_at 缺失——签名域第三态分叉的根源，拒载
+        try writeManifest(#"{"schema":1,"files":{}}"#)
+        if case .invalid(let why) = Manifest.verify(directory: dir, publicKeyB64: pubB64) {
+            #expect(why.contains("generated_at"))
+        } else { Issue.record("generated_at 缺失必须 invalid") }
+        if case .invalid = Manifest.verifyCollecting(directory: dir, publicKeyB64: pubB64) {
+            #expect(Bool(true))
+        } else { Issue.record("verifyCollecting 同门") }
+    }
+
+    /// 152 轮 lane3 P3-4：GUI expectedCLIVersion 是版本 SSOT 家族第四份
+    /// 常量（CLI↔dylib↔Formula 三面锁之外）——分叉方向：GUI 先升 → 对旧
+    /// CLI 误报「版本不匹配」。#filePath 上溯读 GUI 源码做同值锁。
+    @Test func guiExpectedCLIVersionMatchesCLI() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()   // Tests/wxkeepTests
+            .deletingLastPathComponent()   // Tests
+            .deletingLastPathComponent()   // repo root
+        let gui = try String(contentsOf: repoRoot.appendingPathComponent(
+            "tools/GUI/Sources/WeChatKeepGUI/main.swift"), encoding: .utf8)
+        let ns = gui as NSString
+        let m = try NSRegularExpression(pattern: #"let expectedCLIVersion = "([0-9.]+)""#)
+            .firstMatch(in: gui, range: NSRange(location: 0, length: ns.length))
+        #expect(m != nil, "GUI main.swift 找不到 expectedCLIVersion 常量")
+        if let m {
+            let v = ns.substring(with: m.range(at: 1))
+            #expect(v == WxkeepVersion.current,
+                    "GUI expectedCLIVersion(\(v)) 与 CLI WxkeepVersion.current(\(WxkeepVersion.current)) 漂移——bump 版本须同轮改两处")
+        }
+    }
 }

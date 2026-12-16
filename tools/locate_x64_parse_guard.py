@@ -21,7 +21,7 @@ locate_x64_parse_guard.py — 定位 x64 解析守卫分支（fzlzjerry x64 sile
   python3 tools/locate_x64_parse_guard.py /Applications/WeChat.app          # 只读定位
   python3 tools/locate_x64_parse_guard.py /Applications/WeChat.app --append config.json
 """
-import re, json, struct, sys, os, shutil, subprocess, time
+import re, json, struct, sys, os, glob, shutil, subprocess, time
 import collections
 
 import machutil
@@ -153,6 +153,8 @@ def main():
                 f'拒绝 --append：构建号不可解析（{build!r}）——需 .app bundle'
                 f'（Info.plist CFBundleVersion）且为纯数字（146 轮 T-22）')
         bak = cfg_path + '.bak.' + time.strftime('%Y%m%d%H%M%S')
+        # 152 轮 lane1 P2-1：读-改-写同轮的陈旧基线门（写前比对）。
+        cfg_mtime_ns = machutil.snapshot_mtime_ns(cfg_path)
         shutil.copy(cfg_path, bak)
         cfg = json.load(open(cfg_path), object_pairs_hook=collections.OrderedDict)
         entry = next((x for x in cfg if x['version'] == build), None)
@@ -175,8 +177,14 @@ def main():
             ('source', 'wxkeep:parse-guard test→xor 翻转（解析级 silent 冗余位，expected 通配，见 docs/related-tools-analysis.md）')]))
         # 146 轮 T-07：SSOT 直写改 tmp + os.replace 原子写（merge_staging.py
         # 145 轮先例）——进程被杀不再留半截 config.json。
+        # 152 轮 lane1 P2-1/P2-3：陈旧基线门 + indent=1（全仓写手一致；
+        # indent=2 曾以纯格式差异重排 560KB SSOT）+ 备份轮换 keep=3。
+        machutil.stale_write_guard(cfg_path, cfg_mtime_ns)
         machutil.atomic_write(cfg_path,
-                              json.dumps(cfg, indent=2, ensure_ascii=False))
+                              json.dumps(cfg, indent=1, ensure_ascii=False))
+        baks = sorted(glob.glob(cfg_path + '.bak.*'))
+        for old in baks[:-3]:
+            os.remove(old)
         print(f'已写入 {cfg_path}（备份 {bak}；原子写）；重打 silent 即生效')
 
 if __name__ == '__main__':

@@ -27,3 +27,8 @@ config.json.bak.*
 # git；登记项 config.json.tmp.merge 以 config.json.tmp.* 超集覆盖）
 *.pem
 config.json.tmp.*
+# 152 轮 lane3 P3-3：dev 路径 `--config config.local.json` 的备份/残件
+#（locate --append 的 .bak.<epoch> 与各写手 tmp 名）——内容是本机派生
+# 位点数据，有误提交面（config.json.bak.* / config.json.tmp.* 的兄弟位）。
+config.local.json.bak.*
+config.local.json.tmp.*

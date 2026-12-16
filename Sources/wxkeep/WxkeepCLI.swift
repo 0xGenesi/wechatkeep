@@ -847,13 +847,19 @@ extension Wxkeep {
                     // 143 B-P3-3 收尾：同款全档指引（理由前缀保留复制一致性语义）
                     throw WeChatApp.AppError.running
                 }
-                let dest = try {
+                let dest: URL
+                do {
                     // 143 轮 B-P2-7：340MB 拷贝全程零输出会被当成卡死（calibrate
                     // 心跳注释自认的同一条 UX 原则——「5 分钟纯沉默会被当成
                     // 卡死」，此处是秒级但同病）。
                     print("正在复制 WeChat.app（约 340MB，数秒～1 分钟）…")
-                    return try Clone.create(source: options.app, replace: replace)
-                }()
+                    dest = try Clone.create(source: options.app, replace: replace)
+                } catch {
+                    // 152 轮 lane2 P2-2：clone 链此前不接 TCC 提示——「App 管理」
+                    // 拒绝只报 Cocoa 裸错，用户拿不到指路。
+                    Wxkeep.printPermissionHintIfTCC(error)
+                    throw error
+                }
                 let idx = Clone.list(in: options.app.deletingLastPathComponent())
                     .first { $0.url == dest }?.index
                 print("✓ 克隆已创建: \(dest.path)")
@@ -913,7 +919,24 @@ extension Wxkeep {
                             .joined(separator: "\n")
                     throw ValidationError("未找到克隆 \"\(target)\"。\(hint)")
                 }
-                try Clone.remove(url)
+                do {
+                    try Clone.remove(url)
+                } catch {
+                    // 152 轮 lane2 P2-2：TCC 提示 + root 属主克隆的 sudo 指引
+                    //（clone create 加 sudo 的旧处方产物在此收口）。
+                    Wxkeep.printPermissionHintIfTCC(error)
+                    let ns = error as NSError
+                    let denied = (ns.domain == NSPOSIXErrorDomain
+                                  && (ns.code == Int(EPERM) || ns.code == Int(EACCES)))
+                        || (ns.domain == NSCocoaErrorDomain
+                            && ns.code == CocoaError.Code.fileWriteNoPermission.rawValue)
+                    if denied {
+                        throw ValidationError(
+                            "删除失败（Permission denied）——克隆可能属 root（sudo clone create 的产物）。"
+                            + "用 `sudo wxkeep clone remove \"\(target)\"` 重试。")
+                    }
+                    throw error
+                }
                 print("✓ 已删除 \(url.lastPathComponent)")
                 // 143 轮 B-P2-6：成功面此前不披露数据容器——用户删克隆时两种
                 // 意图（彻底清掉第二账号 vs 保留数据）都得不到答案。
@@ -2959,7 +2982,7 @@ extension Wxkeep {
                     // 145 轮 P3：skip 行不再印成 =0（与真返回 0 不可分）
                     print("  isRevokemsg(\"\(r.text)\") = \(r.executed ? (r.returned ? "1" : "0") : "skip")")
                 }
-                if let failure = Verifier.verdict(results: results, spec: spec, state: state) {
+                if Verifier.verdict(results: results, spec: spec, state: state) != nil {
                     // 146 轮 C-04 同门：见上（verdictPredicate 分支）。failure
                     // 细节已由 print 行在上方如实展示。
                     throw ExitCode(70)

@@ -53,6 +53,30 @@ def atomic_write(path, data):
     os.replace(tmp, path)
 
 
+def snapshot_mtime_ns(path):
+    """SSOT 读入时刻的 mtime 快照（152 轮 lane1 P2-1）：配 stale_write_guard
+    用；文件不存在返回 None（新建场景无陈旧基线）。"""
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+
+
+def stale_write_guard(path, mtime_ns_at_read):
+    """SSOT 跨进程丢失更新门（152 轮 lane1 P2-1）：读入-长循环-整文件回写
+    型工具（backfill_expected 小时级下载、merge_staging 批量派生等）在回写
+    前比对 mtime——期间被其他写手（day-0 merge / locate --append / 另一
+    实例）动过即拒写（陈旧快照覆盖 = 对方条目静默蒸发，随后 sign_manifest
+    给缺条目 config 签名发版）。"""
+    now = snapshot_mtime_ns(path)
+    if mtime_ns_at_read is not None and now != mtime_ns_at_read:
+        raise SystemExit(
+            f"{path} 在本工具读入后被其他进程修改过（mtime 漂移）——"
+            "拒绝用陈旧快照覆盖（152 轮 lane1 P2-1）。请重新运行本工具；"
+            "若为并发派生轮，改串行或先合流对方改动。")
+
+
+
 def dmg_magic_ok(path):
     """dmg 完整性弱校验（146 轮 T-12）：xz 流头或 UDIF koly 尾块至少一个
     在位。防半截件/HTML 错误页冒充 dmg 进入挂载链——非完整性证明，源带

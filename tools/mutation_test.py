@@ -270,12 +270,14 @@ _mtime_clock = [int(_time.time())]
 
 def apply(path, old, new):
     p = os.path.join(ROOT, path)
-    s = open(p).read()
+    # 152 轮 lane4 P3：显式 UTF-8——源文件含大量中文注释，LC_ALL=C
+    # locale 下默认编码读取即 UnicodeDecodeError。
+    s = open(p, encoding="utf-8").read()
     if s.count(old) != 1:
         return False, f"anchor 计数 {s.count(old)} != 1"
     if new in s:
         return False, f"变异形态已在盘（count={s.count(new)}）——文件恐处变异态"
-    open(p, "w").write(s.replace(old, new))
+    open(p, "w", encoding="utf-8").write(s.replace(old, new))
     # 强制重编：apply/revert 快速循环可能落在同一 mtime 刻度，Swift Build
     # 按 mtime 判陈旧会跳过重编 → 跑旧二进制 → 假存活（2026-10-20 两轮
     # 实锤：同批变异单独跑全杀、连跑全「存活」）。mtime 单调前移。
@@ -330,13 +332,13 @@ def heal_and_abort_if_leaked():
     for mid, path, old, new in rec.get("entries", []):
         p = os.path.join(ROOT, path)
         try:
-            s = open(p).read()
+            s = open(p, encoding="utf-8").read()
         except OSError:
             print(f"  [{mid}] ⚠️ {path} 不可读——人工核对")
             skipped += 1
             continue
         if new in s:
-            open(p, "w").write(s.replace(new, old))
+            open(p, "w", encoding="utf-8").write(s.replace(new, old))
             print(f"  [{mid}] 已还原变异态（{path}）")
             healed += 1
         elif old in s:

@@ -28,7 +28,9 @@ struct TrustBoundaryTests {
     }
 
     /// 测试钥签发 fixture manifest（与 UpdateDataTests.signFixture 同构——
-    /// 全量受保护文件集 config+signatures）。
+    /// 全量受保护文件集 config+signatures）。152 轮：结构性键门（schema==1
+    /// + generated_at 在场）入役后 fixture 同步带 generated_at——生产签署
+    /// 工具恒写该键，此前的省键形态恰是新门要拦的无效清单。
     static func signFixture(dir: URL, key: Curve25519.Signing.PrivateKey) throws {
         var files: [String: String] = [:]
         for rel in Manifest.protectedFiles {
@@ -36,10 +38,11 @@ struct TrustBoundaryTests {
             guard FileManager.default.fileExists(atPath: url.path) else { continue }
             files[rel] = try Manifest.sha256(fileURL: url)
         }
-        let manifest = Manifest.LoadedManifest(schema: 1, generatedAt: nil, files: files)
+        let generatedAt = "2026-12-17T00:00:00Z"
+        let manifest = Manifest.LoadedManifest(schema: 1, generatedAt: generatedAt, files: files)
         let canonical = try #require(Manifest.canonicalData(manifest))
         let sig = try key.signature(for: canonical)
-        let obj: [String: Any] = ["schema": 1, "files": manifest.files]
+        let obj: [String: Any] = ["schema": 1, "generated_at": generatedAt, "files": manifest.files]
         let json = String(data: try JSONSerialization.data(withJSONObject: obj), encoding: .utf8)!
         try json.write(to: dir.appendingPathComponent("manifest.json"), atomically: true, encoding: .utf8)
         try sig.base64EncodedString().write(to: dir.appendingPathComponent("manifest.sig"), atomically: true, encoding: .utf8)

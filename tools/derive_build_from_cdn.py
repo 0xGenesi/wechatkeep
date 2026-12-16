@@ -168,10 +168,12 @@ def ensure_thins(build, dotted, download, prune_dmg):
         print("  未校验哈希（CDN 源无 digest）——已验魔数（xz/koly）")
     dmg = decompress_if_xz(dmg)
     mount = tempfile.mkdtemp(prefix="wxkeep-mount-")
+    # 152 轮 lane1 P3-2：attach 失败的 die 在 try 之前 = 空挂载点目录泄漏
+    #（151 轮修复的 finally 从 attach 之后才开始）——attach 纳入 try/finally。
     r = sh(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mount, dmg])
-    if r.returncode != 0:
-        die(f"挂载失败: {r.stderr.strip()[:120]}")
     try:
+        if r.returncode != 0:
+            die(f"挂载失败: {r.stderr.strip()[:120]}")
         src = None
         for root, _dirs, files in os.walk(mount):
             if "wechat.dylib" in files:
@@ -205,19 +207,22 @@ def run_locate(build, x64thin, armthin, staging):
     """fake bundle（双 thin 合成的临时 fat）→ locate --append → staging。
     返回 {recipe_name: site_va}。"""
     work = tempfile.mkdtemp(prefix="wxkeep-locate-")
-    app = os.path.join(work, f"WeChat_{build}.app")
-    res = os.path.join(app, "Contents", "Resources")
-    os.makedirs(res, exist_ok=True)
-    fat = os.path.join(work, "fat.dylib")
-    r = sh(["lipo", "-create", x64thin, armthin, "-output", fat])
-    if r.returncode != 0:
-        die(f"lipo -create 失败: {r.stderr.strip()[:120]}")
-    shutil.copy(fat, os.path.join(res, "wechat.dylib"))
-    with open(os.path.join(app, "Contents", "Info.plist"), "w") as f:
-        f.write(f'<?xml version="1.0"?><plist version="1.0"><dict>'
-                f'<key>CFBundleVersion</key><string>{build}</string></dict></plist>')
-    wxkeep = os.path.join(ROOT, ".build/release/wxkeep")
+    # 152 轮 lane1 P3-2：mkdtemp 后的全部路径纳入 try/finally（151 轮修复
+    # 的 finally 从 locate 调用才开始——Ctrl-C 于 lipo -create 数秒窗内 =
+    # 数百 MB fat 泄漏）。
     try:
+        app = os.path.join(work, f"WeChat_{build}.app")
+        res = os.path.join(app, "Contents", "Resources")
+        os.makedirs(res, exist_ok=True)
+        fat = os.path.join(work, "fat.dylib")
+        r = sh(["lipo", "-create", x64thin, armthin, "-output", fat])
+        if r.returncode != 0:
+            die(f"lipo -create 失败: {r.stderr.strip()[:120]}")
+        shutil.copy(fat, os.path.join(res, "wechat.dylib"))
+        with open(os.path.join(app, "Contents", "Info.plist"), "w") as f:
+            f.write(f'<?xml version="1.0"?><plist version="1.0"><dict>'
+                    f'<key>CFBundleVersion</key><string>{build}</string></dict></plist>')
+        wxkeep = os.path.join(ROOT, ".build/release/wxkeep")
         r = sh([wxkeep, "locate", "-a", app, "--append", "--config", staging])
         sites = {}
         for m in re.finditer(r"\[(\w+)\] ✓ site 0x([0-9A-Fa-f]+)", r.stdout):
@@ -414,6 +419,30 @@ def main():
     if not re.fullmatch(r"[0-9]+", args.build):
         sys.exit(f"--build 须为纯数字构建号（得到 {args.build!r}）——"
                  "防 Info.plist 注入/路径逃逸（146 轮 T-23）")
+    # 152 轮 lane1 P3-6：--dotted 同门（T-23 只门了 --build）——点分名进
+    # var/cdn 路径拼接与 CDN URL，非 [0-9.] 形态可写逃逸路径。
+    if not re.fullmatch(r"[0-9.]+", args.dotted):
+        sys.exit(f"--dotted 须为点分数字版本（得到 {args.dotted!r}）——"
+                 "防路径逃逸（152 轮 lane1 P3-6）")
+
+    # 152 轮（151 day-0 事故代码化收口）：目录外新构建（config.json 无此
+    # 版本）而 --new-build 未带 = arm64 keeptip 臂被静默跳过——151 首跑
+    # 实录：revoke×3 + update×16 全对而 keeptip 缺 2 条，靠 verify_
+    # derivations 对账门才抓到（当时只入台账未改码）。目录内重派生（回填
+    # /复验场景）不受影响：config 已有该版本 → 门放行。
+    if not args.new_build:
+        known = False
+        try:
+            with open(os.path.join(ROOT, "config.json")) as f:
+                known = any(e.get("version") == int(args.build)
+                            for e in json.load(f))
+        except (OSError, ValueError, json.JSONDecodeError):
+            known = False
+        if not known:
+            sys.exit(f"--new-build 缺失：{args.build} 不在 config.json"
+                     "（目录外新构建）——不带该 flag 会静默跳过 arm64 keeptip"
+                     " 派生臂（151 轮 day-0 事故同型）。新构建一律带"
+                     " --new-build 重跑。")
 
     os.makedirs(args.staging_dir, exist_ok=True)
     x64thin, armthin = ensure_thins(args.build, args.dotted,

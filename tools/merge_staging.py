@@ -26,6 +26,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import machutil  # noqa: E402
 
 # 146 轮 T-05：staging 输入新鲜度阈值——超过即视为陈留（忘记轮转清理的
 # 旧批次），拒绝并入。--force 显式豁免。
@@ -39,6 +41,18 @@ def _addr_key(e):
     return a.lower() if a else a
 
 
+def _expected_set(x):
+    """expected 归一为集合（152 轮 lane1 P2-2）：string 形（locate_x64_revoke
+    旧写入/目录早期条目）按单元素集参与交集——否则「字符集 vs 字符串集」
+    恒不相交 = 形伪冲突把同字节合并永久卡死（T-05 门被形劫持），反向
+    string×string 时字符集碰巧相交会漏报真字节分歧。"""
+    if x is None:
+        return None
+    if isinstance(x, str):
+        return {x}
+    return set(x)
+
+
 def entry_conflicts(cur, new):
     """同址条目是否实质冲突（146 轮 T-05）。
     asm 双方在场且不同 → 冲突；expected 双方在场且零交集 → 冲突
@@ -48,7 +62,7 @@ def entry_conflicts(cur, new):
     if ca is not None and na is not None and ca != na:
         return True
     ce, ne = cur.get("expected"), new.get("expected")
-    if ce and ne and not (set(ce) & set(ne)):
+    if ce and ne and not (_expected_set(ce) & _expected_set(ne)):
         return True
     return False
 
@@ -179,6 +193,8 @@ if __name__ == "__main__":
     args = ap.parse_args()
 
     cfg = json.load(open(args.config))
+    # 152 轮 lane1 P2-1：合并循环期间的陈旧快照门（同 backfill_expected）。
+    cfg_mtime_ns = machutil.snapshot_mtime_ns(args.config)
     added, backfilled, new_versions, skipped, stale, conflicts = \
         merge(cfg, args.staging_dir, force=args.force)
     # 146 轮 T-04：末尾汇总（坏文件/陈旧隔离计数与新增统计同行可见）
@@ -197,6 +213,8 @@ if __name__ == "__main__":
     # 目录惯例：构建号数值降序
     cfg.sort(key=lambda v: int(v["version"]) if v["version"].isdigit() else 0,
              reverse=True)
+    # 152 轮 lane1 P2-1：回写前陈旧基线门（备份之前——拒写不留新 bak）。
+    machutil.stale_write_guard(args.config, cfg_mtime_ns)
     bak = args.config + ".bak." + time.strftime("%Y%m%d%H%M%S")
     shutil.copy(args.config, bak)
     # 备份轮换 keep=3（111 轮：与 Backup.swift / locate --append 同款——

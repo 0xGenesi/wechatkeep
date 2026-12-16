@@ -190,6 +190,7 @@ def mount_read_build_and_extract(dmg_path):
         return out.name, build
     finally:
         run(["/usr/bin/hdiutil", "detach", mount, "-force"])
+        shutil.rmtree(mount, ignore_errors=True)   # 152 轮 lane1 P3-2：挂载点目录本体同步清理
         try: os.unlink(dmg_path)
         except FileNotFoundError: pass
 
@@ -207,6 +208,9 @@ def main():
     args = ap.parse_args()
 
     cfg = json.load(open(args.config))
+    # 152 轮 lane1 P2-1：小时级下载循环的陈旧快照整文件回写门——读入后
+    # 其他写手（day-0 merge / locate --append）动过 config 则回写前拒写。
+    cfg_mtime_ns = machutil.snapshot_mtime_ns(args.config)
 
     # 收集隔离条目: version -> [(target_idx, entry_idx, arch, addr, asm_len)]
     quarantined = {}
@@ -362,6 +366,9 @@ def main():
     if filled == 0:
         print(f"回填 0 条, 失败 {missed} 条; config 未改动")
         return
+    # 152 轮 lane1 P2-1：回写前的陈旧基线门（守卫在备份之后、写盘之前——
+    # 备份的是当前磁盘真值，拒写不留新 bak）。
+    machutil.stale_write_guard(args.config, cfg_mtime_ns)
     bak = args.config + ".bak." + time.strftime("%Y%m%d%H%M%S")
     shutil.copy(args.config, bak)
     # indent 与仓库 SSOT 写手一致（merge_staging.py / derive_build_from_cdn.py
