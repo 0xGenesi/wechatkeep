@@ -12,6 +12,7 @@ yml 侧 day-0 漏补映射 = acceptance 工作流 exit 1；gen_matrix 侧漏补 
 用法:
   version_map.py <build>        # 打印点分版本；无映射 exit 1 带补录处方
   version_map.py --check        # config.json catalog ⊆ map 键集（INV8 同源）
+  version_map.py --ensure       # watcher/day-0 自愈：缺键补 null、陈旧键移除
 判定: 无输出（PASS）/ "version_map FAIL" + 缺口清单。
 """
 import json
@@ -29,6 +30,36 @@ def load():
 
 
 def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == "--ensure":
+        # watcher/day-0 auto-PR 的自愈步：catalog 缺键的构建补 null 条目
+        #（null = 无确证显示名，矩阵诚实 "?"）——INV8/--check 门保持绿，
+        # 真实点分名由维护者后续补（152 轮：无此步则 auto-PR 必红新门）。
+        with open(os.path.join(ROOT, "config.json"), encoding="utf-8") as f:
+            catalog = sorted({str(e["version"]) for e in json.load(f)}, key=int)
+        with open(MAP_PATH, encoding="utf-8") as f:
+            doc = json.load(f)
+        m = doc["map"]
+        added = [b for b in catalog if b not in m]
+        removed = [b for b in m if b not in set(catalog)]
+        for b in added:
+            m[b] = None
+        for b in removed:
+            del m[b]
+        if added or removed:
+            doc["map"] = {k: m[k] for k in sorted(m, key=int, reverse=True)}
+            with open(MAP_PATH, "w", encoding="utf-8") as f:
+                json.dump(doc, f, indent=1, ensure_ascii=False)
+                f.write("\n")
+            if added:
+                print(f"version_map --ensure: 补 null 键 {len(added)} 个: "
+                      + " ".join(added))
+            if removed:
+                print(f"version_map --ensure: 移除陈旧键 {len(removed)} 个: "
+                      + " ".join(removed))
+        else:
+            print("version_map --ensure: 无缺口")
+        return
+
     if len(sys.argv) >= 2 and sys.argv[1] == "--check":
         with open(os.path.join(ROOT, "config.json"), encoding="utf-8") as f:
             catalog = {str(e["version"]) for e in json.load(f)}

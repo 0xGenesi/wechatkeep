@@ -175,8 +175,12 @@ jobs:
         id: pr
         run: |
           set -euo pipefail
+          # 152 轮：版本映射 SSOT（tools/version_map.json）自愈——auto-PR
+          # 对新构建补 null 键（无确证显示名，矩阵诚实 ?），否则 CI 的
+          # INV8/version_map --check 新数据门会把本 PR 打红。
+          python3 tools/version_map.py --ensure
           python3 tools/gen_matrix.py
-          if [ -z "$(git status --porcelain config.json docs/COMPATIBILITY.md)" ]; then
+          if [ -z "$(git status --porcelain config.json docs/COMPATIBILITY.md tools/version_map.json)" ]; then
             echo "无新条目（配方未命中，新签名代）→ 转 issue 走人工分析"
             echo "opened=no" >> "$GITHUB_OUTPUT"
             exit 0
@@ -187,7 +191,7 @@ jobs:
           git config user.email "actions@github.com"
           branch="auto/builds-$(echo "$BUILDS" | tr ' ' '-')"
           git checkout -b "$branch"
-          git add config.json docs/COMPATIBILITY.md
+          git add config.json docs/COMPATIBILITY.md tools/version_map.json
           git commit -m "auto: locate entries for builds $BUILDS (recipe-derived, manual review needed)"
           # 幂等：分支已存在（此前 run 推过/PR 未合）时强制刷新到本次的
           # 新 master 基线+新条目（2026-09-29 三连红根因：rejected fetch first
