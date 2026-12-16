@@ -185,10 +185,14 @@ x64 revoke（imm64:revokems 锚点 + padding-boundary + unique-positive-callers�
 
 **全家族回捞 SOP（㉚ 沉淀）**：`python3 tools/derive_build_from_cdn.py
 --build <B> --dotted <ver> [--new-build] [--prune-dmg]`（dmg→thin 抽取→配方
-locate→guard→keeptip→update→隔离回填，产出 var/staging）→
+locate→guard→keeptip→update→隔离回填，产出 var/staging。**152 轮：目录外
+新构建（config.json 无此版本）不带 `--new-build` 会被硬门拒跑**——151 首跑
+漏带曾静默缺 arm64 keeptip 臂 2 条）→
 `python3 tools/verify_staging.py --build <B>`（按 target 分组的引擎级往返，
 六组）→ `python3 tools/merge_staging.py`（合入 config.json，既有条目优先）
-→ gen_matrix / sign_manifest / swift test。磁盘紧张时 --prune-dmg（只留
+→ `python3 tools/version_map.py --ensure`（152 轮：新构建补显示名键，
+null=暂无确证点分名；有确证后手工把 null 改真值）→ gen_matrix /
+sign_manifest / swift test。磁盘紧张时 --prune-dmg（只留
 thin 切片；verify_derivations 已支持 lipo 现场合成 fat）。
 
 ## x64 撤回处理链完整地图（2026-09-16 深挖，269602；keeptip v1 行为模型的基础）
