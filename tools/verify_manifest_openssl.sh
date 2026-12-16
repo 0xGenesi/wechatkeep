@@ -30,7 +30,14 @@ m = json.load(open(os.path.join(root, "manifest.json")))
 # 149 轮（T-26 孪生漏网）：ensure_ascii=False——两签署工具 124/146 轮均已
 # 改，本独立验签器漏改：未来清单含非 ASCII 字符串时 canonical 不同 →
 # 独立复核器自己成了假阴性来源（把维护者引向「清单被改」的错误方向）。
-canonical = json.dumps(m, sort_keys=True, separators=(",", ":"),
+# 151 轮（CI 红实时抓的兄弟位点漏扫——T-26 同款教训第三课）：签名域
+# 151 轮起 = base 三键投影（schema/files/generated_at；min_cli 等元数据
+# 出域）。canonical 必须与两签署工具同域重算，对全键 dumps 会对 base
+# 签名恒「验证失败」（独立复核器自己成了假阴性来源）。
+canonical = json.dumps({"schema": m.get("schema"),
+                        "generated_at": m.get("generated_at"),
+                        "files": m.get("files")},
+                       sort_keys=True, separators=(",", ":"),
                        ensure_ascii=False).encode()
 sys.stdout.buffer.write(canonical)
 EOF
