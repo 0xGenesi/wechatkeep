@@ -1,9 +1,7 @@
 [
  {
-  "version": "270691",
   "targets": [
    {
-    "identifier": "revoke",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
@@ -26,22 +24,22 @@
      },
      {
       "addr": "49cb694",
+      "arch": "x86_64",
+      "asm": "30C0",
       "expected": [
        "84C074??"
       ],
-      "asm": "30C0",
-      "arch": "x86_64",
       "source": "wxkeep:parse-guard test→xor 翻转（270691 冗余 silent，locate_x64_parse_guard 几何派生）"
      }
-    ]
+    ],
+    "identifier": "revoke"
    },
    {
-    "identifier": "revoke-keeptip",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "45fc9c0",
+      "arch": "x86_64",
       "asm": "0FB607A801740D4883",
       "expected": [
        "31C0C3909090909090",
@@ -50,8 +48,8 @@
       "source": "wxkeep:270691 keeptip——还原 isRevokemsg（解除 silent）"
      },
      {
-      "arch": "x86_64",
       "addr": "49cba92",
+      "arch": "x86_64",
       "asm": "4831C06690488983C8010000",
       "expected": [
        "E8893AECFF488983C8010000"
@@ -59,8 +57,8 @@
       "source": "wxkeep:270691 keeptip——v1语义：parse 内 newmsgid 转换call置零（expected 按实读字节；家族恒定 E8+store 形态）"
      },
      {
-      "arch": "arm64",
       "addr": "4253d90",
+      "arch": "arm64",
       "asm": "60060034",
       "expected": [
        "60060034",
@@ -69,173 +67,173 @@
       "source": "wxkeep:270691 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      },
      {
-      "arch": "arm64",
       "addr": "4254168",
+      "arch": "arm64",
       "asm": "7FE600F9",
       "expected": [
        "60E600F9"
       ],
       "source": "wxkeep:270691 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      }
-    ]
+    ],
+    "identifier": "revoke-keeptip"
    },
    {
-    "identifier": "update",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "f34f0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startUpdater@270691"
      },
      {
-      "arch": "x86_64",
       "addr": "f4c70",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:checkForUpdates:@270691"
      },
      {
-      "arch": "x86_64",
       "addr": "f4e20",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270691"
      },
      {
-      "arch": "x86_64",
       "addr": "f5080",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:enableAutoUpdate:@270691"
      },
      {
-      "arch": "x86_64",
       "addr": "fc690",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270691"
      },
      {
-      "arch": "x86_64",
       "addr": "fc6a0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270691"
      },
      {
-      "arch": "x86_64",
       "addr": "fc6b0",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:canCheckForUpdate@270691"
      },
      {
-      "arch": "x86_64",
       "addr": "fc6c0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270691"
      },
      {
-      "arch": "arm64",
       "addr": "e6eac",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F85FBCA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startUpdater@270691"
      },
      {
-      "arch": "arm64",
       "addr": "e8124",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FFC305D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:checkForUpdates:@270691"
      },
      {
-      "arch": "arm64",
       "addr": "e8288",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FF4301D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270691"
      },
      {
-      "arch": "arm64",
       "addr": "e8490",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F657BDA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:enableAutoUpdate:@270691"
      },
      {
-      "arch": "arm64",
       "addr": "ee200",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00604039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270691"
      },
      {
-      "arch": "arm64",
       "addr": "ee208",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02600039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270691"
      },
      {
-      "arch": "arm64",
       "addr": "ee210",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00644039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:canCheckForUpdate@270691"
      },
      {
-      "arch": "arm64",
       "addr": "ee218",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02640039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270691"
      }
-    ]
+    ],
+    "identifier": "update"
    }
-  ]
+  ],
+  "version": "270691"
  },
  {
-  "version": "270690",
   "targets": [
    {
-    "identifier": "revoke",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
@@ -258,22 +256,22 @@
      },
      {
       "addr": "49c6164",
+      "arch": "x86_64",
+      "asm": "30C0",
       "expected": [
        "84C074??"
       ],
-      "asm": "30C0",
-      "arch": "x86_64",
       "source": "wxkeep:parse-guard test→xor 翻转（270690 冗余 silent，locate_x64_parse_guard 几何派生）"
      }
-    ]
+    ],
+    "identifier": "revoke"
    },
    {
-    "identifier": "revoke-keeptip",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "45f7480",
+      "arch": "x86_64",
       "asm": "0FB607A801740D4883",
       "expected": [
        "31C0C3909090909090",
@@ -282,8 +280,8 @@
       "source": "wxkeep:270690 keeptip——还原 isRevokemsg（解除 silent）"
      },
      {
-      "arch": "x86_64",
       "addr": "49c6562",
+      "arch": "x86_64",
       "asm": "4831C06690488983C8010000",
       "expected": [
        "E8893AECFF488983C8010000"
@@ -291,8 +289,8 @@
       "source": "wxkeep:270690 keeptip——v1语义：parse 内 newmsgid 转换call置零（expected 按实读字节；家族恒定 E8+store 形态）"
      },
      {
-      "arch": "arm64",
       "addr": "424e710",
+      "arch": "arm64",
       "asm": "60060034",
       "expected": [
        "60060034",
@@ -301,173 +299,174 @@
       "source": "wxkeep:270690 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      },
      {
-      "arch": "arm64",
       "addr": "424eae8",
+      "arch": "arm64",
       "asm": "7FE600F9",
       "expected": [
        "60E600F9"
       ],
       "source": "wxkeep:270690 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      }
-    ]
+    ],
+    "identifier": "revoke-keeptip"
    },
    {
-    "identifier": "update",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "f34f0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startUpdater@270690"
      },
      {
-      "arch": "x86_64",
       "addr": "f4c70",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:checkForUpdates:@270690"
      },
      {
-      "arch": "x86_64",
       "addr": "f4e20",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270690"
      },
      {
-      "arch": "x86_64",
       "addr": "f5080",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:enableAutoUpdate:@270690"
      },
      {
-      "arch": "x86_64",
       "addr": "fc690",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270690"
      },
      {
-      "arch": "x86_64",
       "addr": "fc6a0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270690"
      },
      {
-      "arch": "x86_64",
       "addr": "fc6b0",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:canCheckForUpdate@270690"
      },
      {
-      "arch": "x86_64",
       "addr": "fc6c0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270690"
      },
      {
-      "arch": "arm64",
       "addr": "e6eac",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F85FBCA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startUpdater@270690"
      },
      {
-      "arch": "arm64",
       "addr": "e8124",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FFC305D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:checkForUpdates:@270690"
      },
      {
-      "arch": "arm64",
       "addr": "e8288",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FF4301D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270690"
      },
      {
-      "arch": "arm64",
       "addr": "e8490",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F657BDA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:enableAutoUpdate:@270690"
      },
      {
-      "arch": "arm64",
       "addr": "ee200",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00604039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270690"
      },
      {
-      "arch": "arm64",
       "addr": "ee208",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02600039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270690"
      },
      {
-      "arch": "arm64",
       "addr": "ee210",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00644039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:canCheckForUpdate@270690"
      },
      {
-      "arch": "arm64",
       "addr": "ee218",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02640039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270690"
      }
-    ]
+    ],
+    "identifier": "update"
    }
-  ]
+  ],
+  "version": "270690"
  },
  {
-  "version": "270689",
+  "note": "150 轮 day-0（4.2.1.97）：官方 CDN 件体积异常（532,309,914B，对 270690 的 523,594,295B +8.7MB）——位点/序言/fs 本机 pristine 切片实测仍 gen5 家族恒等，全 23 条按实值入表（禁邻居同构捷径）。",
   "targets": [
    {
-    "identifier": "revoke",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
@@ -490,22 +489,22 @@
      },
      {
       "addr": "499b954",
+      "arch": "x86_64",
+      "asm": "30C0",
       "expected": [
        "84C074??"
       ],
-      "asm": "30C0",
-      "arch": "x86_64",
       "source": "wxkeep:parse-guard test→xor 翻转（270689 冗余 silent，locate_x64_parse_guard 几何派生）"
      }
-    ]
+    ],
+    "identifier": "revoke"
    },
    {
-    "identifier": "revoke-keeptip",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "45ccb20",
+      "arch": "x86_64",
       "asm": "0FB607A801740D4883",
       "expected": [
        "31C0C3909090909090",
@@ -514,8 +513,8 @@
       "source": "wxkeep:270689 keeptip——还原 isRevokemsg（解除 silent）"
      },
      {
-      "arch": "x86_64",
       "addr": "499bd52",
+      "arch": "x86_64",
       "asm": "4831C06690488983C8010000",
       "expected": [
        "E8893AECFF488983C8010000"
@@ -523,8 +522,8 @@
       "source": "wxkeep:270689 keeptip——v1语义：parse 内 newmsgid 转换call置零（expected 按实读字节；家族恒定 E8+store 形态）"
      },
      {
-      "arch": "arm64",
       "addr": "4229b10",
+      "arch": "arm64",
       "asm": "60060034",
       "expected": [
        "60060034",
@@ -533,174 +532,173 @@
       "source": "wxkeep:270689 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      },
      {
-      "arch": "arm64",
       "addr": "4229ee8",
+      "arch": "arm64",
       "asm": "7FE600F9",
       "expected": [
        "60E600F9"
       ],
       "source": "wxkeep:270689 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      }
-    ]
+    ],
+    "identifier": "revoke-keeptip"
    },
    {
-    "identifier": "update",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "ef4c0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startUpdater@270689"
      },
      {
-      "arch": "x86_64",
       "addr": "f0c40",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:checkForUpdates:@270689"
      },
      {
-      "arch": "x86_64",
       "addr": "f0df0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270689"
      },
      {
-      "arch": "x86_64",
       "addr": "f1050",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:enableAutoUpdate:@270689"
      },
      {
-      "arch": "x86_64",
       "addr": "f8660",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270689"
      },
      {
-      "arch": "x86_64",
       "addr": "f8670",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270689"
      },
      {
-      "arch": "x86_64",
       "addr": "f8680",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:canCheckForUpdate@270689"
      },
      {
-      "arch": "x86_64",
       "addr": "f8690",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270689"
      },
      {
-      "arch": "arm64",
       "addr": "e33ac",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F85FBCA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startUpdater@270689"
      },
      {
-      "arch": "arm64",
       "addr": "e4624",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FFC305D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:checkForUpdates:@270689"
      },
      {
-      "arch": "arm64",
       "addr": "e4788",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FF4301D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270689"
      },
      {
-      "arch": "arm64",
       "addr": "e4990",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F657BDA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:enableAutoUpdate:@270689"
      },
      {
-      "arch": "arm64",
       "addr": "ea700",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00604039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270689"
      },
      {
-      "arch": "arm64",
       "addr": "ea708",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02600039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270689"
      },
      {
-      "arch": "arm64",
       "addr": "ea710",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00644039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:canCheckForUpdate@270689"
      },
      {
-      "arch": "arm64",
       "addr": "ea718",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02640039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270689"
      }
-    ]
+    ],
+    "identifier": "update"
    }
   ],
-  "note": "150 轮 day-0（4.2.1.97）：官方 CDN 件体积异常（532,309,914B，对 270690 的 523,594,295B +8.7MB）——位点/序言/fs 本机 pristine 切片实测仍 gen5 家族恒等，全 23 条按实值入表（禁邻居同构捷径）。"
+  "version": "270689"
  },
  {
-  "version": "270688",
   "targets": [
    {
-    "identifier": "revoke",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
@@ -723,22 +721,22 @@
      },
      {
       "addr": "49bfe34",
+      "arch": "x86_64",
+      "asm": "30C0",
       "expected": [
        "84C074??"
       ],
-      "asm": "30C0",
-      "arch": "x86_64",
       "source": "wxkeep:parse-guard test→xor 翻转（270688 冗余 silent，locate_x64_parse_guard 几何派生）"
      }
-    ]
+    ],
+    "identifier": "revoke"
    },
    {
-    "identifier": "revoke-keeptip",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "45f1150",
+      "arch": "x86_64",
       "asm": "0FB607A801740D4883",
       "expected": [
        "31C0C3909090909090",
@@ -747,8 +745,8 @@
       "source": "wxkeep:270688 keeptip——还原 isRevokemsg（解除 silent）"
      },
      {
-      "arch": "x86_64",
       "addr": "49c0232",
+      "arch": "x86_64",
       "asm": "4831C06690488983C8010000",
       "expected": [
        "E8893AECFF488983C8010000"
@@ -756,8 +754,8 @@
       "source": "wxkeep:270688 keeptip——v1语义：parse 内 newmsgid 转换call置零（expected 按实读字节；家族恒定 E8+store 形态）"
      },
      {
-      "arch": "arm64",
       "addr": "4248fd0",
+      "arch": "arm64",
       "asm": "60060034",
       "expected": [
        "60060034",
@@ -766,173 +764,173 @@
       "source": "wxkeep:270688 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      },
      {
-      "arch": "arm64",
       "addr": "42493a8",
+      "arch": "arm64",
       "asm": "7FE600F9",
       "expected": [
        "60E600F9"
       ],
       "source": "wxkeep:270688 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      }
-    ]
+    ],
+    "identifier": "revoke-keeptip"
    },
    {
-    "identifier": "update",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "efc00",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startUpdater@270688"
      },
      {
-      "arch": "x86_64",
       "addr": "f1380",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:checkForUpdates:@270688"
      },
      {
-      "arch": "x86_64",
       "addr": "f1530",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270688"
      },
      {
-      "arch": "x86_64",
       "addr": "f1790",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:enableAutoUpdate:@270688"
      },
      {
-      "arch": "x86_64",
       "addr": "f8da0",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270688"
      },
      {
-      "arch": "x86_64",
       "addr": "f8db0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270688"
      },
      {
-      "arch": "x86_64",
       "addr": "f8dc0",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:canCheckForUpdate@270688"
      },
      {
-      "arch": "x86_64",
       "addr": "f8dd0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270688"
      },
      {
-      "arch": "arm64",
       "addr": "e382c",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F85FBCA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startUpdater@270688"
      },
      {
-      "arch": "arm64",
       "addr": "e4aa4",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FFC305D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:checkForUpdates:@270688"
      },
      {
-      "arch": "arm64",
       "addr": "e4c08",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FF4301D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270688"
      },
      {
-      "arch": "arm64",
       "addr": "e4e10",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F657BDA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:enableAutoUpdate:@270688"
      },
      {
-      "arch": "arm64",
       "addr": "eab80",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00604039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270688"
      },
      {
-      "arch": "arm64",
       "addr": "eab88",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02600039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270688"
      },
      {
-      "arch": "arm64",
       "addr": "eab90",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00644039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:canCheckForUpdate@270688"
      },
      {
-      "arch": "arm64",
       "addr": "eab98",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02640039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270688"
      }
-    ]
+    ],
+    "identifier": "update"
    }
-  ]
+  ],
+  "version": "270688"
  },
  {
-  "version": "270645",
   "targets": [
    {
-    "identifier": "revoke",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
@@ -955,22 +953,22 @@
      },
      {
       "addr": "49c0414",
+      "arch": "x86_64",
+      "asm": "30C0",
       "expected": [
        "84C074??"
       ],
-      "asm": "30C0",
-      "arch": "x86_64",
       "source": "wxkeep:parse-guard test→xor 翻转（270645 冗余 silent，locate_x64_parse_guard 几何派生）"
      }
-    ]
+    ],
+    "identifier": "revoke"
    },
    {
-    "identifier": "revoke-keeptip",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "45f1730",
+      "arch": "x86_64",
       "asm": "0FB607A801740D4883",
       "expected": [
        "31C0C3909090909090",
@@ -979,8 +977,8 @@
       "source": "wxkeep:270645 keeptip——还原 isRevokemsg（解除 silent）"
      },
      {
-      "arch": "x86_64",
       "addr": "49c0812",
+      "arch": "x86_64",
       "asm": "4831C06690488983C8010000",
       "expected": [
        "E8893AECFF488983C8010000"
@@ -988,8 +986,8 @@
       "source": "wxkeep:270645 keeptip——v1语义：parse 内 newmsgid 转换call置零（expected 按实读字节；家族恒定 E8+store 形态）"
      },
      {
-      "arch": "arm64",
       "addr": "4249310",
+      "arch": "arm64",
       "asm": "60060034",
       "expected": [
        "60060034",
@@ -998,173 +996,173 @@
       "source": "wxkeep:270645 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      },
      {
-      "arch": "arm64",
       "addr": "42496e8",
+      "arch": "arm64",
       "asm": "7FE600F9",
       "expected": [
        "60E600F9"
       ],
       "source": "wxkeep:270645 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      }
-    ]
+    ],
+    "identifier": "revoke-keeptip"
    },
    {
-    "identifier": "update",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "efc00",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startUpdater@270645"
      },
      {
-      "arch": "x86_64",
       "addr": "f1380",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:checkForUpdates:@270645"
      },
      {
-      "arch": "x86_64",
       "addr": "f1530",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270645"
      },
      {
-      "arch": "x86_64",
       "addr": "f1790",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:enableAutoUpdate:@270645"
      },
      {
-      "arch": "x86_64",
       "addr": "f8da0",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270645"
      },
      {
-      "arch": "x86_64",
       "addr": "f8db0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270645"
      },
      {
-      "arch": "x86_64",
       "addr": "f8dc0",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:canCheckForUpdate@270645"
      },
      {
-      "arch": "x86_64",
       "addr": "f8dd0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270645"
      },
      {
-      "arch": "arm64",
       "addr": "e382c",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F85FBCA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startUpdater@270645"
      },
      {
-      "arch": "arm64",
       "addr": "e4aa4",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FFC305D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:checkForUpdates:@270645"
      },
      {
-      "arch": "arm64",
       "addr": "e4c08",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FF4301D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270645"
      },
      {
-      "arch": "arm64",
       "addr": "e4e10",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F657BDA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:enableAutoUpdate:@270645"
      },
      {
-      "arch": "arm64",
       "addr": "eab80",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00604039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270645"
      },
      {
-      "arch": "arm64",
       "addr": "eab88",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02600039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270645"
      },
      {
-      "arch": "arm64",
       "addr": "eab90",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00644039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:canCheckForUpdate@270645"
      },
      {
-      "arch": "arm64",
       "addr": "eab98",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02640039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270645"
      }
-    ]
+    ],
+    "identifier": "update"
    }
-  ]
+  ],
+  "version": "270645"
  },
  {
-  "version": "270644",
   "targets": [
    {
-    "identifier": "revoke",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
@@ -1187,22 +1185,22 @@
      },
      {
       "addr": "499b954",
+      "arch": "x86_64",
+      "asm": "30C0",
       "expected": [
        "84C074??"
       ],
-      "asm": "30C0",
-      "arch": "x86_64",
       "source": "wxkeep:parse-guard test→xor 翻转（270644 冗余 silent，locate_x64_parse_guard 几何派生）"
      }
-    ]
+    ],
+    "identifier": "revoke"
    },
    {
-    "identifier": "revoke-keeptip",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "45ccb20",
+      "arch": "x86_64",
       "asm": "0FB607A801740D4883",
       "expected": [
        "31C0C3909090909090",
@@ -1211,8 +1209,8 @@
       "source": "wxkeep:270644 keeptip——还原 isRevokemsg（解除 silent）"
      },
      {
-      "arch": "x86_64",
       "addr": "499bd52",
+      "arch": "x86_64",
       "asm": "4831C06690488983C8010000",
       "expected": [
        "E8893AECFF488983C8010000"
@@ -1220,8 +1218,8 @@
       "source": "wxkeep:270644 keeptip——v1语义：parse 内 newmsgid 转换call置零（expected 按实读字节；家族恒定 E8+store 形态）"
      },
      {
-      "arch": "arm64",
       "addr": "4229b10",
+      "arch": "arm64",
       "asm": "60060034",
       "expected": [
        "60060034",
@@ -1230,173 +1228,173 @@
       "source": "wxkeep:270644 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      },
      {
-      "arch": "arm64",
       "addr": "4229ee8",
+      "arch": "arm64",
       "asm": "7FE600F9",
       "expected": [
        "60E600F9"
       ],
       "source": "wxkeep:270644 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      }
-    ]
+    ],
+    "identifier": "revoke-keeptip"
    },
    {
-    "identifier": "update",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "ef4c0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startUpdater@270644"
      },
      {
-      "arch": "x86_64",
       "addr": "f0c40",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:checkForUpdates:@270644"
      },
      {
-      "arch": "x86_64",
       "addr": "f0df0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270644"
      },
      {
-      "arch": "x86_64",
       "addr": "f1050",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:enableAutoUpdate:@270644"
      },
      {
-      "arch": "x86_64",
       "addr": "f8660",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270644"
      },
      {
-      "arch": "x86_64",
       "addr": "f8670",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270644"
      },
      {
-      "arch": "x86_64",
       "addr": "f8680",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:canCheckForUpdate@270644"
      },
      {
-      "arch": "x86_64",
       "addr": "f8690",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270644"
      },
      {
-      "arch": "arm64",
       "addr": "e33ac",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F85FBCA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startUpdater@270644"
      },
      {
-      "arch": "arm64",
       "addr": "e4624",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FFC305D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:checkForUpdates:@270644"
      },
      {
-      "arch": "arm64",
       "addr": "e4788",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FF4301D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270644"
      },
      {
-      "arch": "arm64",
       "addr": "e4990",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F657BDA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:enableAutoUpdate:@270644"
      },
      {
-      "arch": "arm64",
       "addr": "ea700",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00604039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270644"
      },
      {
-      "arch": "arm64",
       "addr": "ea708",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02600039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270644"
      },
      {
-      "arch": "arm64",
       "addr": "ea710",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00644039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:canCheckForUpdate@270644"
      },
      {
-      "arch": "arm64",
       "addr": "ea718",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02640039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270644"
      }
-    ]
+    ],
+    "identifier": "update"
    }
-  ]
+  ],
+  "version": "270644"
  },
  {
-  "version": "270643",
   "targets": [
    {
-    "identifier": "revoke",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
@@ -1419,22 +1417,22 @@
      },
      {
       "addr": "49a31a4",
+      "arch": "x86_64",
+      "asm": "30C0",
       "expected": [
        "84C074??"
       ],
-      "asm": "30C0",
-      "arch": "x86_64",
       "source": "wxkeep:parse-guard test→xor 翻转（270643 冗余 silent，locate_x64_parse_guard 几何派生）"
      }
-    ]
+    ],
+    "identifier": "revoke"
    },
    {
-    "identifier": "revoke-keeptip",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "45d42f0",
+      "arch": "x86_64",
       "asm": "0FB607A801740D4883",
       "expected": [
        "31C0C3909090909090",
@@ -1443,8 +1441,8 @@
       "source": "wxkeep:270643 keeptip——还原 isRevokemsg（解除 silent）"
      },
      {
-      "arch": "x86_64",
       "addr": "49a35a2",
+      "arch": "x86_64",
       "asm": "4831C06690488983C8010000",
       "expected": [
        "E8893AECFF488983C8010000"
@@ -1452,8 +1450,8 @@
       "source": "wxkeep:270643 keeptip——v1语义：parse 内 newmsgid 转换call置零（expected 按实读字节；家族恒定 E8+store 形态）"
      },
      {
-      "arch": "arm64",
       "addr": "4230850",
+      "arch": "arm64",
       "asm": "60060034",
       "expected": [
        "60060034",
@@ -1462,173 +1460,173 @@
       "source": "wxkeep:270643 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      },
      {
-      "arch": "arm64",
       "addr": "4230c28",
+      "arch": "arm64",
       "asm": "7FE600F9",
       "expected": [
        "60E600F9"
       ],
       "source": "wxkeep:270643 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      }
-    ]
+    ],
+    "identifier": "revoke-keeptip"
    },
    {
-    "identifier": "update",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "efc00",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startUpdater@270643"
      },
      {
-      "arch": "x86_64",
       "addr": "f1380",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:checkForUpdates:@270643"
      },
      {
-      "arch": "x86_64",
       "addr": "f1530",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270643"
      },
      {
-      "arch": "x86_64",
       "addr": "f1790",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:enableAutoUpdate:@270643"
      },
      {
-      "arch": "x86_64",
       "addr": "f8da0",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270643"
      },
      {
-      "arch": "x86_64",
       "addr": "f8db0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270643"
      },
      {
-      "arch": "x86_64",
       "addr": "f8dc0",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:canCheckForUpdate@270643"
      },
      {
-      "arch": "x86_64",
       "addr": "f8dd0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270643"
      },
      {
-      "arch": "arm64",
       "addr": "e382c",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F85FBCA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startUpdater@270643"
      },
      {
-      "arch": "arm64",
       "addr": "e4aa4",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FFC305D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:checkForUpdates:@270643"
      },
      {
-      "arch": "arm64",
       "addr": "e4c08",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FF4301D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270643"
      },
      {
-      "arch": "arm64",
       "addr": "e4e10",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F657BDA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:enableAutoUpdate:@270643"
      },
      {
-      "arch": "arm64",
       "addr": "eab80",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00604039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270643"
      },
      {
-      "arch": "arm64",
       "addr": "eab88",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02600039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270643"
      },
      {
-      "arch": "arm64",
       "addr": "eab90",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00644039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:canCheckForUpdate@270643"
      },
      {
-      "arch": "arm64",
       "addr": "eab98",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02640039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270643"
      }
-    ]
+    ],
+    "identifier": "update"
    }
-  ]
+  ],
+  "version": "270643"
  },
  {
-  "version": "270642",
   "targets": [
    {
-    "identifier": "revoke",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
@@ -1651,22 +1649,22 @@
      },
      {
       "addr": "499b954",
+      "arch": "x86_64",
+      "asm": "30C0",
       "expected": [
        "84C074??"
       ],
-      "asm": "30C0",
-      "arch": "x86_64",
       "source": "wxkeep:parse-guard test→xor 翻转（270642 冗余 silent，locate_x64_parse_guard 几何派生）"
      }
-    ]
+    ],
+    "identifier": "revoke"
    },
    {
-    "identifier": "revoke-keeptip",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "45ccb20",
+      "arch": "x86_64",
       "asm": "0FB607A801740D4883",
       "expected": [
        "31C0C3909090909090",
@@ -1675,8 +1673,8 @@
       "source": "wxkeep:270642 keeptip——还原 isRevokemsg（解除 silent）"
      },
      {
-      "arch": "x86_64",
       "addr": "499bd52",
+      "arch": "x86_64",
       "asm": "4831C06690488983C8010000",
       "expected": [
        "E8893AECFF488983C8010000"
@@ -1684,8 +1682,8 @@
       "source": "wxkeep:270642 keeptip——v1语义：parse 内 newmsgid 转换call置零（expected 按实读字节；家族恒定 E8+store 形态）"
      },
      {
-      "arch": "arm64",
       "addr": "4229b10",
+      "arch": "arm64",
       "asm": "60060034",
       "expected": [
        "60060034",
@@ -1694,173 +1692,173 @@
       "source": "wxkeep:270642 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      },
      {
-      "arch": "arm64",
       "addr": "4229ee8",
+      "arch": "arm64",
       "asm": "7FE600F9",
       "expected": [
        "60E600F9"
       ],
       "source": "wxkeep:270642 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      }
-    ]
+    ],
+    "identifier": "revoke-keeptip"
    },
    {
-    "identifier": "update",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "ef4c0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startUpdater@270642"
      },
      {
-      "arch": "x86_64",
       "addr": "f0c40",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:checkForUpdates:@270642"
      },
      {
-      "arch": "x86_64",
       "addr": "f0df0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270642"
      },
      {
-      "arch": "x86_64",
       "addr": "f1050",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:enableAutoUpdate:@270642"
      },
      {
-      "arch": "x86_64",
       "addr": "f8660",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270642"
      },
      {
-      "arch": "x86_64",
       "addr": "f8670",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270642"
      },
      {
-      "arch": "x86_64",
       "addr": "f8680",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:canCheckForUpdate@270642"
      },
      {
-      "arch": "x86_64",
       "addr": "f8690",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270642"
      },
      {
-      "arch": "arm64",
       "addr": "e33ac",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F85FBCA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startUpdater@270642"
      },
      {
-      "arch": "arm64",
       "addr": "e4624",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FFC305D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:checkForUpdates:@270642"
      },
      {
-      "arch": "arm64",
       "addr": "e4788",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FF4301D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270642"
      },
      {
-      "arch": "arm64",
       "addr": "e4990",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F657BDA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:enableAutoUpdate:@270642"
      },
      {
-      "arch": "arm64",
       "addr": "ea700",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00604039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270642"
      },
      {
-      "arch": "arm64",
       "addr": "ea708",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02600039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270642"
      },
      {
-      "arch": "arm64",
       "addr": "ea710",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00644039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:canCheckForUpdate@270642"
      },
      {
-      "arch": "arm64",
       "addr": "ea718",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02640039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270642"
      }
-    ]
+    ],
+    "identifier": "update"
    }
-  ]
+  ],
+  "version": "270642"
  },
  {
-  "version": "270641",
   "targets": [
    {
-    "identifier": "revoke",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
@@ -1883,22 +1881,22 @@
      },
      {
       "addr": "499bb04",
+      "arch": "x86_64",
+      "asm": "30C0",
       "expected": [
        "84C074??"
       ],
-      "asm": "30C0",
-      "arch": "x86_64",
       "source": "wxkeep:parse-guard test→xor 翻转（270641 冗余 silent，locate_x64_parse_guard 几何派生）"
      }
-    ]
+    ],
+    "identifier": "revoke"
    },
    {
-    "identifier": "revoke-keeptip",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "45ccc70",
+      "arch": "x86_64",
       "asm": "0FB607A801740D4883",
       "expected": [
        "31C0C3909090909090",
@@ -1907,8 +1905,8 @@
       "source": "wxkeep:270641 keeptip——还原 isRevokemsg（解除 silent）"
      },
      {
-      "arch": "x86_64",
       "addr": "499bf02",
+      "arch": "x86_64",
       "asm": "4831C06690488983C8010000",
       "expected": [
        "E8893AECFF488983C8010000"
@@ -1916,8 +1914,8 @@
       "source": "wxkeep:270641 keeptip——v1语义：parse 内 newmsgid 转换call置零（expected 按实读字节；家族恒定 E8+store 形态）"
      },
      {
-      "arch": "arm64",
       "addr": "4229d90",
+      "arch": "arm64",
       "asm": "60060034",
       "expected": [
        "60060034",
@@ -1926,173 +1924,173 @@
       "source": "wxkeep:270641 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      },
      {
-      "arch": "arm64",
       "addr": "422a168",
+      "arch": "arm64",
       "asm": "7FE600F9",
       "expected": [
        "60E600F9"
       ],
       "source": "wxkeep:270641 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      }
-    ]
+    ],
+    "identifier": "revoke-keeptip"
    },
    {
-    "identifier": "update",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "ef4c0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startUpdater@270641"
      },
      {
-      "arch": "x86_64",
       "addr": "f0c40",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:checkForUpdates:@270641"
      },
      {
-      "arch": "x86_64",
       "addr": "f0df0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270641"
      },
      {
-      "arch": "x86_64",
       "addr": "f1050",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:enableAutoUpdate:@270641"
      },
      {
-      "arch": "x86_64",
       "addr": "f8660",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270641"
      },
      {
-      "arch": "x86_64",
       "addr": "f8670",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270641"
      },
      {
-      "arch": "x86_64",
       "addr": "f8680",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:canCheckForUpdate@270641"
      },
      {
-      "arch": "x86_64",
       "addr": "f8690",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270641"
      },
      {
-      "arch": "arm64",
       "addr": "e33ac",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F85FBCA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startUpdater@270641"
      },
      {
-      "arch": "arm64",
       "addr": "e4624",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FFC305D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:checkForUpdates:@270641"
      },
      {
-      "arch": "arm64",
       "addr": "e4788",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FF4301D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270641"
      },
      {
-      "arch": "arm64",
       "addr": "e4990",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F657BDA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:enableAutoUpdate:@270641"
      },
      {
-      "arch": "arm64",
       "addr": "ea700",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00604039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270641"
      },
      {
-      "arch": "arm64",
       "addr": "ea708",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02600039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270641"
      },
      {
-      "arch": "arm64",
       "addr": "ea710",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00644039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:canCheckForUpdate@270641"
      },
      {
-      "arch": "arm64",
       "addr": "ea718",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02640039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270641"
      }
-    ]
+    ],
+    "identifier": "update"
    }
-  ]
+  ],
+  "version": "270641"
  },
  {
-  "version": "270605",
   "targets": [
    {
-    "identifier": "revoke",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
@@ -2115,22 +2113,22 @@
      },
      {
       "addr": "48908c4",
+      "arch": "x86_64",
+      "asm": "30C0",
       "expected": [
        "84C074??"
       ],
-      "asm": "30C0",
-      "arch": "x86_64",
       "source": "wxkeep:parse-guard test→xor 翻转（270605 冗余 silent，locate_x64_parse_guard 几何派生）"
      }
-    ]
+    ],
+    "identifier": "revoke"
    },
    {
-    "identifier": "revoke-keeptip",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "44d63b0",
+      "arch": "x86_64",
       "asm": "0FB607A801740D4883",
       "expected": [
        "31C0C3909090909090",
@@ -2139,8 +2137,8 @@
       "source": "wxkeep:270605 keeptip——还原 isRevokemsg（解除 silent）"
      },
      {
-      "arch": "x86_64",
       "addr": "4890cc2",
+      "arch": "x86_64",
       "asm": "4831C06690488983C8010000",
       "expected": [
        "E82948ECFF488983C8010000"
@@ -2148,8 +2146,8 @@
       "source": "wxkeep:270605 keeptip——v1语义：parse 内 newmsgid 转换call置零（expected 按实读字节；家族恒定 E8+store 形态）"
      },
      {
-      "arch": "arm64",
       "addr": "4139260",
+      "arch": "arm64",
       "asm": "60060034",
       "expected": [
        "60060034",
@@ -2158,173 +2156,173 @@
       "source": "wxkeep:270605 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      },
      {
-      "arch": "arm64",
       "addr": "4139638",
+      "arch": "arm64",
       "asm": "7FE600F9",
       "expected": [
        "60E600F9"
       ],
       "source": "wxkeep:270605 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      }
-    ]
+    ],
+    "identifier": "revoke-keeptip"
    },
    {
-    "identifier": "update",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "ef650",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startUpdater@270605"
      },
      {
-      "arch": "x86_64",
       "addr": "f0dd0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:checkForUpdates:@270605"
      },
      {
-      "arch": "x86_64",
       "addr": "f0f80",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270605"
      },
      {
-      "arch": "x86_64",
       "addr": "f11e0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:enableAutoUpdate:@270605"
      },
      {
-      "arch": "x86_64",
       "addr": "f87f0",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270605"
      },
      {
-      "arch": "x86_64",
       "addr": "f8800",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270605"
      },
      {
-      "arch": "x86_64",
       "addr": "f8810",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:canCheckForUpdate@270605"
      },
      {
-      "arch": "x86_64",
       "addr": "f8820",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270605"
      },
      {
-      "arch": "arm64",
       "addr": "e346c",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F85FBCA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startUpdater@270605"
      },
      {
-      "arch": "arm64",
       "addr": "e46e4",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FFC305D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:checkForUpdates:@270605"
      },
      {
-      "arch": "arm64",
       "addr": "e4848",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FF4301D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270605"
      },
      {
-      "arch": "arm64",
       "addr": "e4a50",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F657BDA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:enableAutoUpdate:@270605"
      },
      {
-      "arch": "arm64",
       "addr": "ea7c0",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00604039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270605"
      },
      {
-      "arch": "arm64",
       "addr": "ea7c8",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02600039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270605"
      },
      {
-      "arch": "arm64",
       "addr": "ea7d0",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00644039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:canCheckForUpdate@270605"
      },
      {
-      "arch": "arm64",
       "addr": "ea7d8",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02640039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270605"
      }
-    ]
+    ],
+    "identifier": "update"
    }
-  ]
+  ],
+  "version": "270605"
  },
  {
-  "version": "270604",
   "targets": [
    {
-    "identifier": "revoke",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
@@ -2347,22 +2345,22 @@
      },
      {
       "addr": "48908c4",
+      "arch": "x86_64",
+      "asm": "30C0",
       "expected": [
        "84C074??"
       ],
-      "asm": "30C0",
-      "arch": "x86_64",
       "source": "wxkeep:parse-guard test→xor 翻转（270604 冗余 silent，locate_x64_parse_guard 几何派生）"
      }
-    ]
+    ],
+    "identifier": "revoke"
    },
    {
-    "identifier": "revoke-keeptip",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "44d63b0",
+      "arch": "x86_64",
       "asm": "0FB607A801740D4883",
       "expected": [
        "31C0C3909090909090",
@@ -2371,8 +2369,8 @@
       "source": "wxkeep:270604 keeptip——还原 isRevokemsg（解除 silent）"
      },
      {
-      "arch": "x86_64",
       "addr": "4890cc2",
+      "arch": "x86_64",
       "asm": "4831C06690488983C8010000",
       "expected": [
        "E82948ECFF488983C8010000"
@@ -2380,8 +2378,8 @@
       "source": "wxkeep:270604 keeptip——v1语义：parse 内 newmsgid 转换call置零（expected 按实读字节；家族恒定 E8+store 形态）"
      },
      {
-      "arch": "arm64",
       "addr": "4139260",
+      "arch": "arm64",
       "asm": "60060034",
       "expected": [
        "60060034",
@@ -2390,173 +2388,173 @@
       "source": "wxkeep:270604 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      },
      {
-      "arch": "arm64",
       "addr": "4139638",
+      "arch": "arm64",
       "asm": "7FE600F9",
       "expected": [
        "60E600F9"
       ],
       "source": "wxkeep:270604 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      }
-    ]
+    ],
+    "identifier": "revoke-keeptip"
    },
    {
-    "identifier": "update",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "ef650",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startUpdater@270604"
      },
      {
-      "arch": "x86_64",
       "addr": "f0dd0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:checkForUpdates:@270604"
      },
      {
-      "arch": "x86_64",
       "addr": "f0f80",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270604"
      },
      {
-      "arch": "x86_64",
       "addr": "f11e0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:enableAutoUpdate:@270604"
      },
      {
-      "arch": "x86_64",
       "addr": "f87f0",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270604"
      },
      {
-      "arch": "x86_64",
       "addr": "f8800",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270604"
      },
      {
-      "arch": "x86_64",
       "addr": "f8810",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:canCheckForUpdate@270604"
      },
      {
-      "arch": "x86_64",
       "addr": "f8820",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270604"
      },
      {
-      "arch": "arm64",
       "addr": "e346c",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F85FBCA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startUpdater@270604"
      },
      {
-      "arch": "arm64",
       "addr": "e46e4",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FFC305D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:checkForUpdates:@270604"
      },
      {
-      "arch": "arm64",
       "addr": "e4848",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FF4301D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270604"
      },
      {
-      "arch": "arm64",
       "addr": "e4a50",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F657BDA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:enableAutoUpdate:@270604"
      },
      {
-      "arch": "arm64",
       "addr": "ea7c0",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00604039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270604"
      },
      {
-      "arch": "arm64",
       "addr": "ea7c8",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02600039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270604"
      },
      {
-      "arch": "arm64",
       "addr": "ea7d0",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00644039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:canCheckForUpdate@270604"
      },
      {
-      "arch": "arm64",
       "addr": "ea7d8",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02640039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270604"
      }
-    ]
+    ],
+    "identifier": "update"
    }
-  ]
+  ],
+  "version": "270604"
  },
  {
-  "version": "270601",
   "targets": [
    {
-    "identifier": "revoke",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
@@ -2579,22 +2577,22 @@
      },
      {
       "addr": "4892de4",
+      "arch": "x86_64",
+      "asm": "30C0",
       "expected": [
        "84C074??"
       ],
-      "asm": "30C0",
-      "arch": "x86_64",
       "source": "wxkeep:parse-guard test→xor 翻转（270601 冗余 silent，locate_x64_parse_guard 几何派生）"
      }
-    ]
+    ],
+    "identifier": "revoke"
    },
    {
-    "identifier": "revoke-keeptip",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "44d8200",
+      "arch": "x86_64",
       "asm": "0FB607A801740D4883",
       "expected": [
        "31C0C3909090909090",
@@ -2603,8 +2601,8 @@
       "source": "wxkeep:270601 keeptip——还原 isRevokemsg（解除 silent）"
      },
      {
-      "arch": "x86_64",
       "addr": "48931e2",
+      "arch": "x86_64",
       "asm": "4831C06690488983C8010000",
       "expected": [
        "E82948ECFF488983C8010000"
@@ -2612,8 +2610,8 @@
       "source": "wxkeep:270601 keeptip——v1语义：parse 内 newmsgid 转换call置零（expected 按实读字节；家族恒定 E8+store 形态）"
      },
      {
-      "arch": "arm64",
       "addr": "413be60",
+      "arch": "arm64",
       "asm": "60060034",
       "expected": [
        "60060034",
@@ -2622,167 +2620,169 @@
       "source": "wxkeep:270601 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      },
      {
-      "arch": "arm64",
       "addr": "413c238",
+      "arch": "arm64",
       "asm": "7FE600F9",
       "expected": [
        "60E600F9"
       ],
       "source": "wxkeep:270601 keeptip arm64——revoke_arm64_gen5 几何派生（cbz 归一 + 存储清零）"
      }
-    ]
+    ],
+    "identifier": "revoke-keeptip"
    },
    {
-    "identifier": "update",
     "binary": "Contents/Resources/wechat.dylib",
     "entries": [
      {
-      "arch": "x86_64",
       "addr": "ef650",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startUpdater@270601"
      },
      {
-      "arch": "x86_64",
       "addr": "f0dd0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:checkForUpdates:@270601"
      },
      {
-      "arch": "x86_64",
       "addr": "f0f80",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270601"
      },
      {
-      "arch": "x86_64",
       "addr": "f11e0",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:enableAutoUpdate:@270601"
      },
      {
-      "arch": "x86_64",
       "addr": "f87f0",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270601"
      },
      {
-      "arch": "x86_64",
       "addr": "f8800",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270601"
      },
      {
-      "arch": "x86_64",
       "addr": "f8810",
+      "arch": "x86_64",
+      "asm": "31C0C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "31C0C3",
       "source": "wxkeep:objc:canCheckForUpdate@270601"
      },
      {
-      "arch": "x86_64",
       "addr": "f8820",
+      "arch": "x86_64",
+      "asm": "C3",
       "expected": [
        "554889E5"
       ],
-      "asm": "C3",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270601"
      },
      {
-      "arch": "arm64",
       "addr": "e346c",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F85FBCA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startUpdater@270601"
      },
      {
-      "arch": "arm64",
       "addr": "e46e4",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FFC305D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:checkForUpdates:@270601"
      },
      {
-      "arch": "arm64",
       "addr": "e4848",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "FF4301D1"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:startBackgroundUpdatesCheck:@270601"
      },
      {
-      "arch": "arm64",
       "addr": "e4a50",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "F657BDA9"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:enableAutoUpdate:@270601"
      },
      {
-      "arch": "arm64",
       "addr": "ea7c0",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00604039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:automaticallyDownloadsUpdates@270601"
      },
      {
-      "arch": "arm64",
       "addr": "ea7c8",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02600039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setAutomaticallyDownloadsUpdates:@270601"
      },
      {
-      "arch": "arm64",
       "addr": "ea7d0",
+      "arch": "arm64",
+      "asm": "00008052C0035FD6",
       "expected": [
        "00644039C0035FD6"
       ],
-      "asm": "00008052C0035FD6",
       "source": "wxkeep:objc:canCheckForUpdate@270601"
      },
      {
-      "arch": "arm64",
       "addr": "ea7d8",
+      "arch": "arm64",
+      "asm": "C0035FD6",
       "expected": [
        "02640039"
       ],
-      "asm": "C0035FD6",
       "source": "wxkeep:objc:setCanCheckForUpdate:@270601"
      }
-    ]
+    ],
+    "identifier": "update"
    }
-  ]
+  ],
+  "version": "270601"
  },
  {
   "targets": [
@@ -25174,5 +25174,34 @@
    }
   ],
   "version": "23440"
+ },
+ {
+  "targets": [
+   {
+    "binary": "Contents/Resources/wechat.dylib",
+    "entries": [
+     {
+      "addr": "4254110",
+      "arch": "arm64",
+      "asm": "33000014",
+      "expected": [
+       "60060034"
+      ],
+      "source": "recipe:revoke_arm64_gen5"
+     },
+     {
+      "addr": "45fcd80",
+      "arch": "x86_64",
+      "asm": "31C0C3909090909090",
+      "expected": [
+       "554889E553504889FB"
+      ],
+      "source": "recipe:revoke_x64"
+     }
+    ],
+    "identifier": "revoke"
+   }
+  ],
+  "version": "270692"
  }
 ]
