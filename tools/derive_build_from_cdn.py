@@ -107,9 +107,17 @@ def decompress_if_xz(path):
         if f.read(6) != b"\xfd7zXZ\x00":
             return path
     out = path + ".out"
+    # 153 轮 lane④ F-20：xz 绝对路径三候选（PATH 裸名调用/投毒面，与
+    # backfill_expected 同口径）；在场性前置检查（ FileNotFoundError 兜底
+    # 保留为防御臂）。
+    xz = next((c for c in ("/opt/homebrew/bin/xz", "/usr/local/bin/xz",
+                           "/usr/bin/xz") if os.path.exists(c)), None)
+    if xz is None:
+        raise SystemExit("xz 命令不可用（旧派单流 xz-of-dmg 解压需要它；"
+                         "brew install xz 或确认 PATH）")
     try:
         with open(path, "rb") as fi, open(out, "wb") as fo:
-            r = subprocess.run(["xz", "-dc", "-T0"], stdin=fi, stdout=fo)
+            r = subprocess.run([xz, "-dc", "-T0"], stdin=fi, stdout=fo)
     except FileNotFoundError:
         # 151 轮 P3（lane2）：xz 不在场此前裸 traceback（backfill_expected
         # 同场景 145 轮已显式 RuntimeError）——形态 a 需要它，缺了要指路。
@@ -170,7 +178,7 @@ def ensure_thins(build, dotted, download, prune_dmg):
     mount = tempfile.mkdtemp(prefix="wxkeep-mount-")
     # 152 轮 lane1 P3-2：attach 失败的 die 在 try 之前 = 空挂载点目录泄漏
     #（151 轮修复的 finally 从 attach 之后才开始）——attach 纳入 try/finally。
-    r = sh(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mount, dmg])
+    r = sh(["/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mount, dmg], timeout=300)
     try:
         if r.returncode != 0:
             die(f"挂载失败: {r.stderr.strip()[:120]}")
@@ -184,7 +192,7 @@ def ensure_thins(build, dotted, download, prune_dmg):
         fat = os.path.join(ROOT, "var/wxarm", f"{build}_fat.tmp.dylib")
         shutil.copy(src, fat)
         for thin, cpu, name in ((x64, "x86_64", "x64"), (arm, "arm64", "arm64")):
-            r = sh(["lipo", "-thin", cpu, fat, "-output", thin])
+            r = sh(["/usr/bin/lipo", "-thin", cpu, fat, "-output", thin])
             if r.returncode != 0:
                 die(f"lipo {name} 失败: {r.stderr.strip()[:120]}")
             # 146 轮 T-11：lipo 产物即刻有效性门（非空 + Mach-O 魔数）——
@@ -193,7 +201,7 @@ def ensure_thins(build, dotted, download, prune_dmg):
                 die(f"lipo {name} 产物无效（非 Mach-O）——dmg 损坏？")
         os.unlink(fat)
     finally:
-        sh(["hdiutil", "detach", mount, "-force"])
+        sh(["/usr/bin/hdiutil", "detach", mount, "-force"])
         # 151 轮 P3（lane2）：挂载点目录本体不清理 = 每次派生泄漏一个
         shutil.rmtree(mount, ignore_errors=True)
     if prune_dmg:
@@ -215,7 +223,7 @@ def run_locate(build, x64thin, armthin, staging):
         res = os.path.join(app, "Contents", "Resources")
         os.makedirs(res, exist_ok=True)
         fat = os.path.join(work, "fat.dylib")
-        r = sh(["lipo", "-create", x64thin, armthin, "-output", fat])
+        r = sh(["/usr/bin/lipo", "-create", x64thin, armthin, "-output", fat])
         if r.returncode != 0:
             die(f"lipo -create 失败: {r.stderr.strip()[:120]}")
         shutil.copy(fat, os.path.join(res, "wechat.dylib"))
@@ -561,7 +569,10 @@ def main():
 
     report["targets"] = targets
     out = os.path.join(args.staging_dir, f"{args.build}.json")
-    json.dump(report, open(out, "w"), indent=1, ensure_ascii=False)
+    # 153 轮 lane④ F-8：staging 产物原子写（崩溃半截 JSON 此前静默留盘，
+    # 下轮 merge 以「坏文件跳过」一笔归零整轮派生）。
+    machutil.atomic_write(out,
+                          json.dumps(report, indent=1, ensure_ascii=False) + "\n")
     os.unlink(staging)
 
     n = {t["identifier"]: len(t["entries"]) for t in targets}

@@ -220,7 +220,9 @@ def derive_build(build, ver, entry_sel, dry):
               f"@0x{entry['imp']:x} 执行体@0x{execu['imp']:x} {marks}")
     if not dry:
         out = os.path.join(ROOT, "var", "staging", f"{build}.json")
-        json.dump(staging, open(out, "w"), ensure_ascii=False, indent=1)
+        # 153 轮 lane④ F-8：staging 产物原子写（同 derive_build_from_cdn）。
+        machutil.atomic_write(out, json.dumps(staging, ensure_ascii=False,
+                                              indent=1) + "\n")
     return staging
 
 

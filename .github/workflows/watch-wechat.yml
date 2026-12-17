@@ -53,7 +53,7 @@ jobs:
             echo "new builds:"; cat /tmp/new_builds.txt
             echo "need_report=yes" >> "$GITHUB_OUTPUT"
           else
-            known=$(python3 -c "import json; d=json.load(open('config.json')); print(max(int(v['version']) for v in d))")
+            known=$(python3 -c "import json; d=json.load(open('config.json')); print(max(int(v['version']) for v in d if str(v['version']).isdigit()))")
             echo "无高于 known=$known 的归档构建——本轮跳过"
             echo "need_report=no" >> "$GITHUB_OUTPUT"
           fi
@@ -65,12 +65,15 @@ jobs:
           swift build -c release
           : > /tmp/report.md
           : > /tmp/processed_builds.txt
-          KNOWN=$(python3 -c "import json; d=json.load(open('config.json')); print(max(int(v['version']) for v in d))")
+          KNOWN=$(python3 -c "import json; d=json.load(open('config.json')); print(max(int(v['version']) for v in d if str(v['version']).isdigit()))")
           # 146 轮 T-24：/tmp/wx.dmg、/tmp/wxmount、/tmp/fake 可预测名——
           # 改 mktemp 随机名（挂载点要求空目录已存在，mktemp -d 恰好满足）。
           DMG=$(mktemp /tmp/wxdmg.XXXXXXXXXX)
           MNT=$(mktemp -d /tmp/wxmount.XXXXXXXXXX)
           FAKE=$(mktemp -d /tmp/wxfake.XXXXXXXXXX)
+          # 153 轮 lane③ F7：dylib 中转名 mktemp 化（/tmp/wechat.dylib 可预测
+          # 共享路径残留；同 T-24 纪律）。
+          DYLIB=$(mktemp /tmp/wxdylib.XXXXXXXXXX)
           # 单构建故障隔离：任何一个 asset 403/404/XZ 损坏只跳过该构建，
           # 不再让 set -e 杀死整轮（历史失败根因）。下载优先 zsbai asset，
           # 失败回落官方 CDN 构建归档直链（tag=营销版本）。
@@ -86,6 +89,12 @@ jobs:
               curl -sfL --retry 2 --max-time 300 -o "$DMG" "$DMG_URL" || \
                 { echo "- ❌ 点分 release 的 dmg 下载失败——转人工" >> /tmp/report.md; continue; }
               [ -s "$DMG" ] || { echo "- ❌ dmg 下载为空——转人工" >> /tmp/report.md; continue; }
+              # 153 轮 lane③ F8：魔数门提为两路径共用前置（「?」行此前
+              # 直接进挂载，半截件/HTML 错误页走 hdiutil 慢失败路径）
+              if ! python3 -c "import sys; f=open(sys.argv[1],'rb'); head=f.read(6); f.seek(-512,2); tail=f.read(512); f.close(); sys.exit(0 if head == b'\xfd7zXZ\x00' or tail.startswith(b'koly') else 1)" "$DMG"; then
+                echo "- ❌ dmg 魔数校验失败（非 xz/非 UDIF——半截或内容漂移）——转人工" >> /tmp/report.md
+                rm -f "$DMG"; continue
+              fi
               hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG" || \
                 { echo "- ❌ 挂载失败" >> /tmp/report.md; rm -f "$DMG"; continue; }
               BUILD=$(plutil -extract CFBundleVersion raw -o - \
@@ -139,15 +148,15 @@ jobs:
             # 146 轮 T-18：cp/detach 此前无容错——新构建改 bundle 布局
             # （wechat.dylib 缺席）或卷已被撕时 set -e 红整个 run 且挂载
             # 残留。与「单构建故障隔离」纪律对齐：cp 失败只跳过该构建。
-            if ! cp "$MNT/WeChat.app/Contents/Resources/wechat.dylib" /tmp/wechat.dylib; then
+            if ! cp "$MNT/WeChat.app/Contents/Resources/wechat.dylib" "$DYLIB"; then
               echo "- ❌ wechat.dylib 提取失败（bundle 布局漂移？）——转人工" >> /tmp/report.md
               hdiutil detach "$MNT" >/dev/null || true; rm -f "$DMG"; continue
             fi
             hdiutil detach "$MNT" >/dev/null || true
-            echo "slice sha256: $(shasum -a 256 /tmp/wechat.dylib | cut -d' ' -f1)" >> /tmp/report.md
+            echo "slice sha256: $(shasum -a 256 "$DYLIB" | cut -d' ' -f1)" >> /tmp/report.md
             # 构建工具并对提取的 dylib 跑全部配方（--app 期望 bundle：造一个假壳）
             rm -rf "$FAKE" && mkdir -p "$FAKE/WeChat.app/Contents/Resources"
-            cp /tmp/wechat.dylib "$FAKE/WeChat.app/Contents/Resources/"
+            cp "$DYLIB" "$FAKE/WeChat.app/Contents/Resources/"
             plutil -create xml1 "$FAKE/WeChat.app/Contents/Info.plist"
             plutil -insert CFBundleVersion -string "$BUILD" "$FAKE/WeChat.app/Contents/Info.plist"
             {
@@ -185,11 +194,16 @@ jobs:
             echo "opened=no" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # 用实际处理过的构建号（点分行解析后的真值），而非原始候选文件
+          # 用实际处理过的构建号（点分行解析后的真值），而非原始候选文件。
+          # 153 轮 lane③ F1：分支键从「本次构建全集」改为「最旧未合构建」
+          # 单键——全集键下 PR1（X）未合时增量 Y 到达会开出内容重叠的
+          # auto/builds-X-Y PR2，谁先合另一个必冲突、落选分支永久滞留；
+          # 单键下增量落到同一分支强刷（bot-only 门仍护人工修正），
+          # review 延迟 >24h 的放量周不再复制 PR。
           BUILDS=$(xargs < /tmp/processed_builds.txt)
           git config user.name "wxkeep-bot"
           git config user.email "actions@github.com"
-          branch="auto/builds-$(echo "$BUILDS" | tr ' ' '-')"
+          branch="auto/builds-$(echo "$BUILDS" | tr ' ' '\n' | sort -n | head -1)"
           git checkout -b "$branch"
           git add config.json docs/COMPATIBILITY.md tools/version_map.json
           git commit -m "auto: locate entries for builds $BUILDS (recipe-derived, manual review needed)"
@@ -202,7 +216,11 @@ jobs:
           # 发生，人工可基于现有分支处理）。
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
             git fetch --quiet origin "$branch"
-            human_commits=$(git log "origin/$branch" --not origin/master --format='%ae' 2>/dev/null \
+            # 153 轮 lane③ F3：%ae 单列漏 amend/rebase 形态——author 仍是
+            # bot 而 committer 已是人（人工 --amend 未 reset-author），
+            # 被判 bot-only 遭次日强刷覆盖。双列（author+committer 任一
+            # 非 bot 即保留）。
+            human_commits=$(git log "origin/$branch" --not origin/master --format='%ae%n%ce' 2>/dev/null \
               | grep -cv '^actions@github\.com$' || true)
             if [ "${human_commits:-0}" -gt 0 ]; then
               echo "branch has $human_commits human commit(s) — NOT force-refreshing (preserving review fixes)"
@@ -301,6 +319,10 @@ jobs:
             const head = '${{ steps.pr.outputs.branch }}' || '';
             const prFailed = '${{ steps.openpr.outputs.failed }}' === '1';
             const reason = '${{ steps.openpr.outputs.reason }}' || '';
+            // 153 轮 lane③ F2：配方未命中（head=''）路径此前无 marker——
+            // 持续未命中期间每日重复建 issue 刷屏。miss 态给固定 marker
+            // 走同一 update-or-create 幂等。
+            const marker = head ? `<!-- wxkeep-branch: ${head} -->` : '<!-- wxkeep-miss -->';
             if (head) {
               // 分支已推送：一键建 PR（compare 页 expand=1 直接开 PR 表单）
               body += `\n\n---\n自动分支：\`${head}\`\n` +
@@ -308,14 +330,15 @@ jobs:
                   ? `PR 自动创建被拒（${reason}）。开启路径：仓库 Settings → Actions → General → Workflow permissions 勾选 **Allow GitHub Actions to create and approve pull requests**；或直接人工建 PR：\n`
                   : '') +
                 `https://github.com/${context.repo.owner}/${context.repo.repo}/compare/${context.ref.replace('refs/heads/', '')}...${head}?expand=1\n<!-- wxkeep-branch: ${head} -->`;
+            } else {
+              body += '\n<!-- wxkeep-miss -->';
             }
             if (prFailed) {
               body = '## ⚠️ 自动 PR 创建失败（已在上面给出修复路径）\n' + body;
             }
-            // 幂等：同分支 marker 的开放 issue 已存在 → 更新正文，避免
-            // 权限缺口期间每日一 issue 刷屏
-            const marker = `<!-- wxkeep-branch: ${head} -->`;
-            if (head) {
+            // 幂等：同 marker 的开放 issue 已存在 → 更新正文，避免权限缺口
+            // /持续未命中期间每日一 issue 刷屏
+            {
               const found = await github.rest.issues.listForRepo({
                 owner: context.repo.owner, repo: context.repo.repo,
                 state: 'open', labels: 'auto-locate', per_page: 100

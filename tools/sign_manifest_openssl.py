@@ -176,7 +176,6 @@ def verify_openssl(pem_path, message, signature):
             return None
         return False
     finally:
-        import shutil
         shutil.rmtree(td, ignore_errors=True)
 
 

@@ -24,6 +24,13 @@ ROOT = os.path.dirname(HERE)
 MAP_PATH = os.path.join(HERE, "version_map.json")
 
 
+def _sort_key(b: str):
+    # 153 轮 lane④ F-5：key=int 对非数字 version 手工条目直接 ValueError
+    # 裸崩（145 轮已确认历史形态存在；watcher 脚本侧同轮已加 isdigit 容忍
+    # ——此处对齐口径：非数字键排在数字键之后稳定排序，不崩）。
+    return (0, int(b), "") if str(b).isdigit() else (1, 0, str(b))
+
+
 def load():
     with open(MAP_PATH, encoding="utf-8") as f:
         return json.load(f)["map"]
@@ -35,7 +42,8 @@ def main():
         #（null = 无确证显示名，矩阵诚实 "?"）——INV8/--check 门保持绿，
         # 真实点分名由维护者后续补（152 轮：无此步则 auto-PR 必红新门）。
         with open(os.path.join(ROOT, "config.json"), encoding="utf-8") as f:
-            catalog = sorted({str(e["version"]) for e in json.load(f)}, key=int)
+            catalog = sorted({str(e["version"]) for e in json.load(f)},
+                             key=_sort_key)
         with open(MAP_PATH, encoding="utf-8") as f:
             doc = json.load(f)
         m = doc["map"]
@@ -46,10 +54,14 @@ def main():
         for b in removed:
             del m[b]
         if added or removed:
-            doc["map"] = {k: m[k] for k in sorted(m, key=int, reverse=True)}
-            with open(MAP_PATH, "w", encoding="utf-8") as f:
+            doc["map"] = {k: m[k] for k in sorted(m, key=_sort_key,
+                                                  reverse=True)}
+            # 153 轮 lane④ F-7：SSOT 原子写（直写被杀=半截 JSON 进 auto-PR）
+            tmp = MAP_PATH + ".tmp.ensure"
+            with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(doc, f, indent=1, ensure_ascii=False)
                 f.write("\n")
+            os.replace(tmp, MAP_PATH)
             if added:
                 print(f"version_map --ensure: 补 null 键 {len(added)} 个: "
                       + " ".join(added))
@@ -64,8 +76,8 @@ def main():
         with open(os.path.join(ROOT, "config.json"), encoding="utf-8") as f:
             catalog = {str(e["version"]) for e in json.load(f)}
         m = load()
-        missing = sorted(catalog - set(m), key=int)
-        extra = sorted(set(m) - catalog, key=int)
+        missing = sorted(catalog - set(m), key=_sort_key)
+        extra = sorted(set(m) - catalog, key=_sort_key)
         if missing or extra:
             print("version_map FAIL")
             for b in missing:

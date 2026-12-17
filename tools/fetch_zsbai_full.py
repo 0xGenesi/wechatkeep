@@ -199,7 +199,6 @@ def read_plist_defaults(plist, key, tries=4):
     """macOS 27 hdiutil 连续快速挂/卸同一 dmg 后，挂载点内文件会瞬时
     stat 不可见（walk 能列名、随后 exists=False——2026-10-29 实证）。
     重试 + 间隔读，仍败才认 None。"""
-    import time
     for i in range(tries):
         r = run(["/usr/bin/defaults", "read", plist, key])
         if r.returncode == 0:
@@ -215,7 +214,7 @@ def mount_layout(dmg_path):
     dmg_path = decompress_if_xz(dmg_path)
     mount = tempfile.mkdtemp(prefix="wxkeep-full-")
     r = run(["/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly",
-             "-mountpoint", mount, dmg_path])
+             "-mountpoint", mount, dmg_path], timeout=300)
     if r.returncode != 0:
         print(f"    hdiutil 失败: {r.stderr.strip()[:100]}")
         shutil.rmtree(mount, ignore_errors=True)
@@ -265,8 +264,8 @@ def mount_layout(dmg_path):
     finally:
         # 优雅卸载优先——force 会撕掉仍在被扫描的卷，连带毒化同 dmg 的
         # 下一次挂载（plist 竞态根因之一）
-        if run(["/usr/bin/hdiutil", "detach", mount]).returncode != 0:
-            run(["/usr/bin/hdiutil", "detach", mount, "-force"])
+        if run(["/usr/bin/hdiutil", "detach", mount], timeout=60).returncode != 0:
+            run(["/usr/bin/hdiutil", "detach", mount, "-force"], timeout=60)
         import shutil as _sh
         _sh.rmtree(mount, ignore_errors=True)   # 152 轮 lane1 P3-2：挂载点目录本体同步清理
 
@@ -324,7 +323,12 @@ def main():
             info, bins, slots = mount_layout(dest)
             if info:
                 tagmap[tag] = info.get("CFBundleVersion")
-                json.dump(tagmap, open(tagmap_path, "w"), indent=1, sort_keys=True)
+                # 153 轮 lane④ F-19：缓存原子写（撕裂仅损命中率，但双
+                # 写手并发互丢条目——tmp+replace 收口）
+                tmp = tagmap_path + ".tmp"
+                with open(tmp, "w") as _f:
+                    json.dump(tagmap, _f, indent=1, sort_keys=True)
+                os.replace(tmp, tagmap_path)
             if not bins:
                 print(f"    布局: {info} 无可补丁二进制，跳过", flush=True)
                 log[tag] = {"info": info, "note": "no-binary"}

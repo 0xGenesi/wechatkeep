@@ -151,7 +151,6 @@ def guard_site(dylib_fat):
 
 def guard_parse_entry(dylib_fat, guard_hex):
     """guard 位点（parse 函数体内）→ FUNCTION_STARTS → parse 入口"""
-    import struct
     d = machutil.load_slice(dylib_fat, X64)
     funcs = machutil.function_starts(d)
     g = int(guard_hex, 16)
@@ -235,7 +234,6 @@ def main():
                     if p.endswith(f'_{build}.dmg')] if os.path.isdir(os.path.join(ROOT, 'var/cdn')) else []
             if not dmgs:
                 raise SystemExit(f'需要 {fat}/双 thin 或 var/cdn 的 dmg')
-            import tempfile
             mnt = tempfile.mkdtemp(prefix='wxkeep-vderiv-')
             try:
                 r = sh(['hdiutil', 'attach', '-nobrowse', '-readonly',
@@ -249,7 +247,7 @@ def main():
                     raise SystemExit(f'挂载卷内无 wechat.dylib: {src}')
                 shutil.copy(src, fat)
             finally:
-                sh(['hdiutil', 'detach', mnt, '-quiet'])
+                sh(['hdiutil', 'detach', mnt, '-quiet'], timeout=60)
                 shutil.rmtree(mnt, ignore_errors=True)
 
     results = []
@@ -270,6 +268,12 @@ def main():
     # 1. revoke 配方（双架构，fake bundle）
     if not args.skip_locate:
         work = tempfile.mkdtemp(prefix='wxkeep-verify-')
+        # 153 轮 lane④ F-3：work 目录含 fat 完整拷贝（fake_bundle shutil.copy
+        # 整 fat 进 work）——152 给合成 fat 加了 atexit，本目录漏网=每跑
+        # 泄漏 ~340MB。同款 atexit 兜底。
+        import atexit
+        atexit.register(
+            lambda p=work: shutil.rmtree(p, ignore_errors=True))
         app = fake_bundle(build, fat, work)
         loc = locate_sites(args.wxkeep, app)
         rev_x64_set = cat_addrs('revoke', 'x86_64')

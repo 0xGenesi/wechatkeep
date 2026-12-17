@@ -503,7 +503,7 @@ extension Wxkeep {
             static let configuration = CommandConfiguration(
                 abstract: "重启微信于 lldb 断点捕获 CCKeyDerivationPBKDF，登录后自动派生+验证+入库")
 
-            @Option(name: .long, help: "等待登录秒数")
+            @Option(name: .long, help: "等待登录秒数（1-3600）")
             var wait: Int = 420
             @Option(name: .long, help: "密钥库路径")
             var keys: String?
@@ -589,6 +589,13 @@ extension Wxkeep {
                 lldb.standardOutput = log
                 lldb.standardError = log
                 try lldb.run()
+                // 153 轮 lane① F2：wait 门镜像 calibrate --window（148 轮
+                // 同族修复的未修兄弟）——0/负=deadline 已过、等待整体跳过，
+                // 假「超时未捕获」判读与真实 no-event 不可区分；超大值在
+                // 杀微信+lldb 托管启动后沉默挂起天数级。
+                guard wait > 0, wait <= 3600 else {
+                    throw ValidationError("--wait 须为 1-3600 秒（got \(wait)）")
+                }
                 print("· 微信已由 lldb 托管启动（日志 \(logPath)）——请扫码登录；登录开库时自动捕获（最长等 \(wait)s）")
                 let deadline = Date().addingTimeInterval(TimeInterval(wait))
                 var hits: [CaptureHit] = []

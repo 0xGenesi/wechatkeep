@@ -124,8 +124,12 @@ def cdn_exists(url, timeout=10):
 class Prober:
     """探测预算 + 连续连接层异常早停（CDN 不可达时 zsbai 主路径不担责）。"""
 
-    def __init__(self):
-        self.budget = PROBE_CAP
+    def __init__(self, x_window: int = X_WINDOW_DEFAULT):
+        # 153 轮 lane③ F4：预算随 x_window 联动——PROBE_CAP(560) 固定常量
+        # 在 --x-window=2048 时 X-搜索需 2048+17 请求恒死（功能宣告与
+        # 实现矛盾）；缺省 512 下长滞后态候选扫描也只剩 31 次尾部截断。
+        # 公式：X-搜索(known+1..+window) + 反向窗(16) + 前向窗(8) + 余量。
+        self.budget = max(PROBE_CAP, x_window + PROBE_BACK + PROBE_AHEAD + 32)
         self.netfail = 0
 
     def exists(self, url):
@@ -175,7 +179,7 @@ def window_tags(releases):
 def cdn_probe(known, releases, seen, x_window=X_WINDOW_DEFAULT):
     """CDN 线性探测主入口：返回 [(build, cdn_url, dotted_tag)]。
     路径①数字锚点优先（精确线信息）；否则路径②tag 定线 + X-搜索。"""
-    prober = Prober()
+    prober = Prober(x_window=x_window)
     find_newest_build.last_prober = prober   # 145 P3：dead 状态外露供截断诊断
     tagged = window_tags(releases)
 

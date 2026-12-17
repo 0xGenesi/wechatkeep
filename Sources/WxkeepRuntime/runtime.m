@@ -852,7 +852,11 @@ static void load_hooks_from(NSDictionary *cfg) {
     // 而新配置全部行被解析门拒（CLI 降级/schema 漂移）时 count 保持 N——
     // 槽 [0]=最后一次失败解析的清零行、[N..旧N) 为上一代表残留：「数据权
     // 威」的修正被旧表残留行静默覆盖（同 UUID 同偏移仍会武装）且零信号。
-    g_ext_hook_count = n;
+    // 153 轮 lane② F-10：count 发布改 RELEASE（读侧 ACQUIRE）——预武装
+    // 热重载与并发武装扫描（add_image/500ms 轮询/构造器）可同时发生，
+    // plain store 下并发读者可撕裂读「新 count+旧行」窗；行为面安全（撕裂
+    // uuid 不匹配任何镜像=跳过），此为语义卫生收口。
+    __atomic_store_n(&g_ext_hook_count, n, __ATOMIC_RELEASE);
 }
 
 /// 镜像与地址表的匹配入口：外部表在场则只查外部表（数据权威），
@@ -862,7 +866,10 @@ static void load_hooks_from(NSDictionary *cfg) {
 static const hook_target_t *match_target(const struct mach_header_64 *hdr,
                                          size_t avail) {
     if (g_ext_hook_count > 0) {
-        for (int i = 0; i < g_ext_hook_count; i++) {
+        // 153 轮 lane② F-10：读侧 ACQUIRE（与 load_hooks_from 的 RELEASE
+        // 发布配对；八位读域恒正整数单 int，取值快照语义）。
+        int n = __atomic_load_n(&g_ext_hook_count, __ATOMIC_ACQUIRE);
+        for (int i = 0; i < n; i++) {
             if (uuid_matches(hdr, g_ext_hooks[i].uuid, avail)) return &g_ext_hooks[i];
         }
         return NULL;
@@ -2560,8 +2567,13 @@ __attribute__((used)) static void revoke_hook_body(void *const *args) {
     // 后，consumer 候选改从 parse 入口 args[0] 采集——纯寄存器快照（一次
     // 存储，零宿主调用/零内核读，主热路径零负担）；[x0+0xb78] 的验证在
     // worker 异步侧做。clone_capture 同步读走该全局（同调用即配对）。
-    g_clone_parse_consumer = (uint64_t)(uintptr_t)args[0];
-    g_clone_parse_obj = (uint64_t)(uintptr_t)args[1];
+    // 153 轮 lane② F-6：写侧补原子（124-P3 只原子化了读侧）——C11 混用
+    // 访问形式 UB；RELANCED store 消除 formal race（硬件 8B 对齐 store 本
+    // 就原子，此为语义卫生）。
+    __atomic_store_n(&g_clone_parse_consumer, (uint64_t)(uintptr_t)args[0],
+                     __ATOMIC_RELAXED);
+    __atomic_store_n(&g_clone_parse_obj, (uint64_t)(uintptr_t)args[1],
+                     __ATOMIC_RELAXED);
     if (args[1] > (void *)0x10000
         && kread_buf((uint64_t)(uintptr_t)args[1], (void *)g_arg1_head,
                      sizeof(g_arg1_head))) {
@@ -3204,7 +3216,10 @@ static int anchor_matches(const image_layout_t *im, uint32_t anchor_va,
             ptr = local;
         } else {
             uint64_t off = im->segs[i].fileoff + (va - im->segs[i].vmaddr);
-            if (off + len > im->avail) return 0;   // 裸缓冲：锚点须整体在界内
+            // 153 轮 lane② F-7：裸缓冲算术溢出加法门（uuid_matches/
+            // image_layout 同族已封，此处为最后一块裸加法）——fileoff 来自
+            // 缓冲内段表，可构造 off+len 回绕过门 → hdr+off 野指针 memcmp。
+            if (off > im->avail || im->avail - off < len) return 0;
             ptr = (const uint8_t *)im->hdr + off;
         }
         return memcmp(ptr, bytes, len) == 0 ? 1 : 0;
@@ -3302,8 +3317,12 @@ static void quiesce_begin(void) {
 
 static void quiesce_end(void) {
     if (!g_quiesce_list) return;
-    for (mach_msg_type_number_t i = 0; i < g_quiesce_n; i++)
+    for (mach_msg_type_number_t i = 0; i < g_quiesce_n; i++) {
         thread_resume(g_quiesce_list[i]);   // 未被我们挂起的线程 resume 报错，无害
+        // 153 轮 lane② F-4：task_threads 返回的每个 thread port 都是 send
+        // right——此前只 vm_deallocate 数组本身，每次 arm 泄漏 N 个 right。
+        mach_port_deallocate(mach_task_self(), g_quiesce_list[i]);
+    }
     vm_deallocate(mach_task_self(), (vm_address_t)g_quiesce_list,
                   g_quiesce_n * sizeof(thread_act_t));
     g_quiesce_list = NULL;
@@ -3372,7 +3391,13 @@ static void bootlog_flush(void) {
             : ([NSMutableString stringWithContentsOfFile:boot
                 encoding:NSUTF8StringEncoding error:nil] ?: [NSMutableString new]);
         for (unsigned int i = g_boot_ring_flushed; i < head; i++) {
-            NSString *l = @(g_boot_ring[i & (kBootRingLines - 1)]);
+            // 153 轮 lane② F-11：@()=strlen 可越过行界（写者 mid-snprintf
+            // 窗内旧行 NUL 已被覆盖、新 NUL 未落——读越 kBootLineLen 界
+            // 产出垃圾日志/静态区邻读）。带界拷贝替代直取（strlcpy 源侧
+            // 至多读 n-1 字节，无 NUL 也止于行界）。
+            char linebuf[kBootLineLen];
+            strlcpy(linebuf, g_boot_ring[i & (kBootRingLines - 1)], sizeof(linebuf));
+            NSString *l = @(linebuf);
             if (l.length) [acc appendFormat:@"%@\n", l];
         }
         g_boot_ring_flushed = head;
@@ -3690,18 +3715,23 @@ static void arm_clone_site(const hook_target_t *t, uintptr_t base) {
         bootlog_line("clone-arm: 蹦床构造失败");
         return;
     }
-    // RELEASE 存储（110 轮修）：与克隆 thunk 尾跳的 ldar 配对（主 wrapper 同款）。
-    __atomic_store_n(&g_clone_real_wrapper,
-                     (void *(*)(void *, void *, void *, void *, void *, void *))ctr.mem,
-                     __ATOMIC_RELEASE);
     // R6 证据步：行带 clone_svc_vtable 时启用 [x19+0xb78] vtable 身份门。
     // （111 轮序修：svc 字段先于 wrapper 的 RELEASE 写——110 序在其后，
     // thunk 的 ldar 只与 wrapper 边配对，覆盖不了其后写入；首个写点事件
     // 弱序下可读到陈旧 0 → clsvc 漏计。现字段全部在两条 release 边之前。）
+    // 153 轮 lane② F-5：序修注释此前与代码矛盾（svc 两行实际在 wrapper
+    // RELEASE 之后）——本修复把代码落成注释声称的序，且 valid 写侧改
+    // RELEASE 原子（读侧恒 ACQUIRE，混用访问形式 UB）。
     if (t->has_clone_svc_vtable) {
-        g_clone_svc_vt_off = t->clone_svc_vtable;
-        g_clone_svc_vt_valid = 1;
+        __atomic_store_n(&g_clone_svc_vt_off,
+                         (uint32_t)t->clone_svc_vtable, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_clone_svc_vt_valid, (uint8_t)1,
+                         __ATOMIC_RELEASE);
     }
+    // RELEASE 存储（110 轮修）：与克隆 thunk 尾跳的 ldar 配对（主 wrapper 同款）。
+    __atomic_store_n(&g_clone_real_wrapper,
+                     (void *(*)(void *, void *, void *, void *, void *, void *))ctr.mem,
+                     __ATOMIC_RELEASE);
     // R6 读路径直调表（111 轮）：lookup 过双身份门（FUNCTION_STARTS 距离
     // + 入口 16B 锚）才武装——直调面比挂点更不可逆，门与主 hook 同强度。
     // 任一门失配 → 表不置 valid（worker 惰性），不置失败位（克隆挂点
@@ -4730,17 +4760,19 @@ int wxkeep_runtime_test_parse_hooks(const char *json, unsigned long json_len) {
     return n;
 }
 
-/// 外部表行读取缝：拷出第 idx 行的核心字段（越界返回 -1）。
+/// 外部表行读取缝：拷出第 idx 行的核心字段（越界返回 -1）。153 轮 lane②
+/// F-8：出参 NULL 防护补齐（hook_row_rd/ins/clone_counts/pool_stats 兄弟缝
+/// 全部逐出参判，本函数为唯一漏网——合同健壮性对齐）。
 int wxkeep_runtime_test_hook_row(int idx, unsigned long *hook_off,
                                  unsigned long *msg_arg, unsigned long *xml_sso_off,
                                  int *is_arm64, int *expected_len) {
     if (idx < 0 || idx >= g_ext_hook_count) return -1;
     const hook_target_t *t = &g_ext_hooks[idx];
-    *hook_off = (unsigned long)t->hook_off;
-    *msg_arg = (unsigned long)t->msg_arg;
-    *xml_sso_off = (unsigned long)t->xml_sso_off;
-    *is_arm64 = t->is_arm64;
-    *expected_len = t->expected_len;
+    if (hook_off) *hook_off = (unsigned long)t->hook_off;
+    if (msg_arg) *msg_arg = (unsigned long)t->msg_arg;
+    if (xml_sso_off) *xml_sso_off = (unsigned long)t->xml_sso_off;
+    if (is_arm64) *is_arm64 = t->is_arm64;
+    if (expected_len) *expected_len = t->expected_len;
     return 0;
 }
 
@@ -4863,6 +4895,9 @@ int wxkeep_runtime_test_clone_rows(unsigned long long content_bytes,
     uint64_t *pair = malloc(16);
     if (!pair || (content_bytes > 0 && !(inner_obj = calloc(1, 16)))) {
         free(pair);
+        // 153 轮 lane② F-2：OOM 早退臂漏恢复开关——g_clone_message 停留
+        // 在 1，进程余生 clone_hook_body 不再纯透传（测试隔离破坏）。
+        g_clone_message = saved;
         if (rows) *rows = g_clone_rows;
         if (skips) *skips = g_clone_skips;
         if (objcaps) *objcaps = g_clone_obj_caps;
@@ -4902,6 +4937,13 @@ int wxkeep_runtime_test_clone_svc(int vt_mismatch, int *rows) {
     }
     svc[0] = vt_mismatch ? (expect ^ 0x20) : expect;
     consumer[0xb78 / 8] = (uint64_t)(uintptr_t)svc;
+    // 153 轮 lane② F-1：武装态全局做 save/restore（对齐 clone_parse_invoke
+    // 惯例）——此前 g_clone_caller_x19 跨 free 留悬垂指针、g_image_base/
+    // svc_vt 三态永久污染，后续 clone_rows 等缝对已 free 块读 vtable。
+    uint64_t saved_caller_x19 = g_clone_caller_x19;
+    uint64_t saved_image_base = g_image_base;
+    uint64_t saved_vt_off = g_clone_svc_vt_off;
+    int saved_vt_valid = g_clone_svc_vt_valid;
     __atomic_store_n(&g_clone_caller_x19, (uint64_t)(uintptr_t)consumer,
                      __ATOMIC_RELEASE);
     g_image_base = 0x1000;
@@ -4914,6 +4956,11 @@ int wxkeep_runtime_test_clone_svc(int vt_mismatch, int *rows) {
     void *args[6] = { (void *)0x1111, pair, (void *)0x2222, NULL, NULL, NULL };
     clone_hook_body(args);
     g_clone_message = saved;
+    __atomic_store_n(&g_clone_caller_x19, saved_caller_x19,
+                     __ATOMIC_RELEASE);
+    g_image_base = saved_image_base;
+    g_clone_svc_vt_off = saved_vt_off;
+    g_clone_svc_vt_valid = saved_vt_valid;
     int delta = g_clone_svc_hits - before;
     if (rows) *rows = g_clone_rows;
     free(pair); free(consumer); free(svc);
@@ -4975,7 +5022,12 @@ long wxkeep_runtime_test_hook_transparency(void) {
     if (g_sentinel_page == NULL) {
         g_sentinel_page = mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC,
                                MAP_ANON | MAP_PRIVATE | MAP_JIT, -1, 0);
-        if (g_sentinel_page == MAP_FAILED) return -1;
+        // 153 轮 lane② F-3：失败臂把全局复位 NULL——否则 MAP_FAILED 残留，
+        // 重复调用跳过建设直接跳转 (void*)-1（SIGSEGV）。
+        if (g_sentinel_page == MAP_FAILED) {
+            g_sentinel_page = NULL;
+            return -1;
+        }
         // 哨兵 arm64 机器码（入口 16B = 蹦床重放段，纯寄存器运算无 PC 相对）：
         //   eor x0,x0,x1..x4            ← 重放段（4 条 = 16B）
         //   eor x0,x0,x5/x6/x7          ← 续段（+16 起）
@@ -5217,7 +5269,12 @@ long wxkeep_runtime_test_hook_transparency(void) {
     if (!page) {
         page = mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC,
                     MAP_ANON | MAP_PRIVATE, -1, 0);
-        if (page == MAP_FAILED) return -1;
+        // 153 轮 lane② F-3（x64 同构）：失败臂复位——MAP_FAILED 残留全局，
+        // 重复调用跳转 (void*)-1。
+        if (page == MAP_FAILED) {
+            page = NULL;
+            return -1;
+        }
         // 哨兵 x64 机器码（入口 12B = 蹦床重放段，纯寄存器运算无 PC 相对）：
         //   mov rax,rdi; xor rax,rsi; xor rax,rdx; xor rax,rcx   ← 重放段 12B
         //   xor rax,r8; xor rax,r9; ret                          ← 续段（+12，原址执行）
@@ -5384,8 +5441,22 @@ int wxkeep_runtime_test_hook_row_ins(int idx, unsigned long *ctor_off,
 }
 
 /// sso_key_snapshot 直驱缝：24B 串对象头 → 字节快照（返回长度）。
+/// 153 轮 lane② F-9：非空串 + 无可用 out（NULL/负 cap）→ -1（负 cap 此前
+/// 转巨大 size_t，短串路径 memcpy 不看 cap）；**空串 → 0 无写入**（nil/0
+/// 是既有测试锁定的合法合同形态，153 轮补 sso_string_empty 判别保双向）。
+static int sso_string_empty(const uint8_t head24[24]) {
+    if ((int8_t)head24[0x17] < 0) {   // 长串：size@8
+        uint64_t size = 0;
+        memcpy(&size, head24 + 8, 8);
+        return size == 0;
+    }
+    return (head24[0x17] >> 1) == 0;   // 短串：长度 = flag >> 1
+}
+
 int wxkeep_runtime_test_sso_key_snapshot(const unsigned char *head24,
                                          char *out, int cap) {
+    if ((cap <= 0 || !out) && !sso_string_empty((const uint8_t *)head24))
+        return -1;
     if (cap > 64) cap = 64;
     return sso_key_snapshot(head24, (uint8_t *)out, (size_t)cap);
 }

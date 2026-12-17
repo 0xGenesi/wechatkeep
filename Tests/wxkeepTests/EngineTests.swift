@@ -155,6 +155,18 @@ extension EngineTests {
         #expect(Engine.parseOnlyList(" update , revoke ") == ["update", "revoke"])
     }
 
+    /// 153 轮 lane① F1 回归锁：`--only` 给值但解析为空（空串/纯空白/纯
+    /// 逗号）必须被判参数错误——此前静默降级为全量补丁（脚本把空环境
+    /// 变量插进 --only 时范围与意图相反）；nil（未给 flag）恒放行。
+    @Test func validateOnlyRawRejectsEmptyValue() {
+        #expect(Engine.validateOnlyRaw(nil))
+        #expect(Engine.validateOnlyRaw("revoke"))
+        #expect(Engine.validateOnlyRaw(" , revoke, "))
+        #expect(!Engine.validateOnlyRaw(""))
+        #expect(!Engine.validateOnlyRaw("   "))
+        #expect(!Engine.validateOnlyRaw(" , "))
+    }
+
     /// `--only` 的「revoke」= 当前变体的防撤回域：keeptip 用户照抄帮助示例
     /// `--only revoke,update` 时纯精确匹配会把 revoke-keeptip 静默滤掉
     /// （只剩 update 在打，防撤回没生效）。显式全名与 update-only 等

@@ -127,6 +127,13 @@ extension Wxkeep {
             }
             let build = try WeChatApp.buildNumber(app: options.app)
             let version = WeChatApp.marketingVersion(app: options.app).map { " (v\($0))" } ?? ""
+            // 153 轮 lane① F1：`--only ""`（或纯空白/逗号）此前静默降级为
+            // 全量补丁——脚本把空环境变量插进 --only 时范围与意图相反；
+            // 与 `--only nonexistent` 的 onlyNoMatch 同为「子集为空」两种
+            // 行为相反而不可接受。显式给值但解析为空 = 参数错误。
+            guard Engine.validateOnlyRaw(only) else {
+                throw ValidationError("--only 值为空——要么省略该 flag（全量），要么给出逗号分隔的目标名")
+            }
             let onlyList = Engine.parseOnlyList(only)
             // 146 轮：--only 显式点名另一防撤回变体（silent 下 `--only keeptip`）
             // 按被点名的变体执行——引擎同款归一；头部如实显示生效变体，journal /
@@ -1674,13 +1681,10 @@ extension Wxkeep {
 
         // MARK: - 能力探针（93 轮）
 
-        /// 探针输出解析：三行 key=<int>（缺行=缺项）。
+        /// 探针输出解析：三行 key=<int>（缺行=缺项）。153 轮 lane① F8：
+        /// 删除死代码正则路径（定义后仅一次丢弃式调用，真正解析走前缀
+        /// 循环——此前会误导后来者以为输出按正则合同校验）。
         static func parseProbeOutput(_ text: String) -> (mprotect: Int?, remap: Int?, jit: Int?) {
-            func value(_ key: String) -> Int? {
-                guard let r = text.range(of: "^\(key)=(-?[0-9]+)$", options: .regularExpression) else { return nil }
-                return Int(text[r.upperBound...])
-            }
-            _ = value("mprotect_direct")   // warm the regex path shape
             var m: Int?, rp: Int?, j: Int?
             for line in text.split(separator: "\n") {
                 if line.hasPrefix("mprotect_direct=") { m = Int(line.dropFirst("mprotect_direct=".count)) }
@@ -3193,7 +3197,9 @@ extension Wxkeep {
             // 145 轮（143 调研 #2 落地）：非零退出码 = 「需立即处置」信号面，
             // 供脚本/GUI 无需解析文案即可判警。口径（有意收窄——普通状态值
             // 不算错，unprotected/partial 是事实不是故障）：
-            //   journal != nil            残留未确认事务（可能半写，先收口）
+            //   journal != nil            残留未确认事务（可能半写，先收口；
+            //                             外 app 克隆残留不计——机读位
+            //                             journal_foreign，153 轮补进合同）
             //   signature_valid == false  启动必崩态（字节已改+陈旧签名）
             //   overall == mixed          半套态
             //   overall == unsupported_build  微信构建目录不识（数据待更新）

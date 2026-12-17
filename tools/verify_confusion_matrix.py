@@ -45,8 +45,12 @@ def fat_slices(path):
         head = f.read(8)
         if len(head) < 8:
             return []
-        magic = struct.unpack(">I", head[:4])[0]
-        if magic == 0xCAFEBABE:
+        # 153 轮 lane④ F-1：thin 分支此前 ">I" 大端读恒得 0xCFFAEDFE ≠
+        # 0xFEEDFACF → thin 恒返回 [] = 读取半边复核自 133 轮起从未生效
+        # （151 轮 derive_rd_heads 端序兄弟）。对齐 machutil.THIN_MAGICS
+        # 口径：小端 uint32 读首 4 字节。
+        magic = struct.unpack("<I", head[:4])[0]
+        if magic in (0xCAFEBABE, 0xBEBAFECA):
             nfat = struct.unpack(">I", head[4:8])[0]
             out = []
             for i in range(nfat):
@@ -55,7 +59,7 @@ def fat_slices(path):
                 cputype, _, offset, size, _ = struct.unpack(">iiIII", entry)
                 out.append((cputype, offset, size))
             return out
-        if magic == 0xFEEDFACF:
+        if magic in (0xFEEDFACF, 0xFEEDFACE):
             cputype = struct.unpack("<I", head[4:8])[0]
             size = os.path.getsize(path)
             return [(cputype, 0, size)]
@@ -85,7 +89,12 @@ def slice_va_bytes(path, cputype, va, length):
             if cmd == 0x19 and cmdsize >= 72:
                 f.seek(cursor + 24)
                 seg = f.read(40)
-                vmaddr, vmsize, fileoff, filesize = struct.unpack("<QQQQ", seg)
+                # 153 轮 F-1 追加层：read(40) 直接喂恰好 32 字节的 unpack=
+                # 首段即崩（thin 分支死码 + 本行从未被真正执行过的第三层
+                # 死码链；F-1 端序修复后暴露）。
+                if len(seg) < 32:
+                    return None
+                vmaddr, vmsize, fileoff, filesize = struct.unpack("<QQQQ", seg[:32])
                 if vmaddr <= va < vmaddr + filesize:
                     pos = slice_off + fileoff + (va - vmaddr)
                     if pos + length > os.path.getsize(path):
@@ -252,8 +261,14 @@ def main():
     tm = ("/Library/Developer/CommandLineTools/usr/lib/swift/host/"
           "plugins/testing/libTestingMacros.dylib")
     # 146 轮 T-24：可预测 scratch 名 → mkdtemp（全新路径，防楔死语义不变）。
+    # 153 轮 lane④ F-5：终态清理此前只在重试臂——成功/失败终态泄漏 GB 级
+    # swift 构建 scratch（兄弟工具 verify_reversibility/verify_determinism
+    # 均有终态 rmtree）。atexit 兜底全路径。
     import tempfile
     scratch = tempfile.mkdtemp(prefix="l12-confusion-scratch-")
+    import atexit
+    atexit.register(
+        lambda p=scratch: shutil.rmtree(p, ignore_errors=True))
     out = ""
     for attempt in range(4):
         try:
@@ -301,6 +316,7 @@ def main():
     # slice_va_bytes 直读盘上字节，与 swift 上报值比对，不符 = FAIL。
     accepted = rejected = mismatch = 0
     diag_accepted = shared_shapes = readback_bad = malformed = 0
+    readback_skip = 0
     lines = [f"L12 confusion-matrix {datetime.datetime.now().isoformat()}"
              f" sample={args.sample} pairs={pairs}"]
     for row in cells:
@@ -322,7 +338,11 @@ def main():
                 cpu = ARM64_CPU if entry["arch"] == "arm64" else X64_CPU
                 expect_len = len(current) // 2
                 disk = slice_va_bytes(dylib_path, cpu, int(addr, 16), expect_len)
-                if disk is not None and disk.hex().upper() != current.upper():
+                if disk is None:
+                    # 153 轮 lane④ F-1：直读复核失效时显式入账（此前静默
+                    # 跳过=readback 假象绿，端序死码 133 轮起未暴露的根因）
+                    readback_skip += 1
+                elif disk.hex().upper() != current.upper():
                     readback_bad += 1
                     mismatch += 1
                     lines.append(f"CONF-PAIR {frm}->{to} @{addr} 读取复核不符："
@@ -357,7 +377,7 @@ def main():
                  f"mismatch={mismatch} 对角接受={diag_accepted} "
                  f"跨构建共享构型接受={shared_shapes} "
                  f"（设计边界规模，上层防线=L9 目标恒等门+行为 verify）；"
-                 f"读取复核不符={readback_bad} 坏行={malformed}")
+                 f"读取复核不符={readback_bad} 直读跳过={readback_skip} 坏行={malformed}")
     # 追加模式（133 轮双评审 P2：同日重跑截断会抹掉首跑失败记录）。
     with open(log_path, "a") as f:
         f.write("\n".join(lines) + "\n")

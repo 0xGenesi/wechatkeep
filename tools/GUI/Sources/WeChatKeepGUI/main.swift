@@ -399,8 +399,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // 状态变化通知：只在两个**成功**轮之间比较（失败轮不参与）。
             let prev = lastSuccessfulOverall
             lastSuccessfulOverall = r.overall
-            if let prev, prev != r.overall, notificationsEnabled {
-                postOverallChangeNotification(from: prev, to: r.overall, build: r.build)
+            if let prev, prev != r.overall {
+                // 153 轮 lane③ F9：投递前实时查授权（notificationsEnabled 是
+                // 启动时一次性快照——用户事后在系统设置补授权，重启 GUI 前
+                // 状态变化通知静默失效）。getNotificationSettings 回调在
+                // 后台队列，跳主队列后判发（投递本体线程安全，判发读
+                // prev/r 在主线程快照内已定）。
+                let from = prev, to = r.overall, build = r.build
+                guard Bundle.main.bundleIdentifier != nil else { return }
+                UNUserNotificationCenter.current().getNotificationSettings { s in
+                    DispatchQueue.main.async {
+                        self.notificationsEnabled = (s.authorizationStatus == .authorized)
+                        guard self.notificationsEnabled else { return }
+                        self.postOverallChangeNotification(from: from, to: to, build: build)
+                    }
+                }
             }
             lastReport = r
             phase = .ready

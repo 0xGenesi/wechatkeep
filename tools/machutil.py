@@ -93,7 +93,10 @@ def dmg_magic_ok(path):
 
 def load_slices(path):
     """fat/thin 均可 → {cputype: slice_bytes}。"""
-    data = open(path, 'rb').read()
+    # 153 轮 lane④ F-23：with 包裹（CPython 引用计数即时回收是巧合不是
+    # 合同——151 轮 verify_staging:41 同判例）。
+    with open(path, 'rb') as _f:
+        data = _f.read()
     magic = struct.unpack_from('>I', data, 0)[0]
     out = {}
     if magic in FAT_MAGICS:

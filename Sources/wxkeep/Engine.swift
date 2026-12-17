@@ -259,6 +259,17 @@ enum Engine {
         return set
     }
 
+    /// 153 轮 lane① F1：`--only` 给了值但解析不出任何目标（空串/纯空白/
+    /// 纯逗号）→ 参数错误。此前静默降级为全量补丁——脚本把空环境变量插
+    /// 进 --only 时范围与意图相反（`--only nonexistent` 走 onlyNoMatch
+    /// 报错，同为「子集为空」两种行为不可接受）。nil = 未给 flag，放行。
+    static func validateOnlyRaw(_ raw: String?) -> Bool {
+        guard let raw else { return true }
+        let residue = raw.trimmingCharacters(in: .whitespaces)
+            .trimmingCharacters(in: CharacterSet(charactersIn: ","))
+        return !residue.isEmpty
+    }
+
     /// `--only` 是否同时点名两个互斥的防撤回目标（146 轮）：silent 下 `revoke`
     /// 是 silent 的目标、`keeptip`/`revoke-keeptip` 是另一个——二者互斥，
     /// 此前静默收窄成只打 revoke。keeptip 下 `revoke` 是本变体别名，不算。

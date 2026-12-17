@@ -52,8 +52,25 @@ DEFAULT_TAGS = [
 ASSET_FMT = ("https://github.com/zsbai/wechat-versions/releases/download/"
              "{tag}/WeChatMac-{tag}.dmg")
 
-# catalog 里关心的 4.x 构建号区间（3.x 条目目标主程序非 wechat.dylib，不在本轮）
-BUILD_LO, BUILD_HI = 268000, 270100
+# catalog 里关心的 4.x 构建号区间（3.x 条目目标主程序非 wechat.dylib，不在
+# 本轮）。153 轮 lane④ F-12：上界此前硬编码 270100 已滞后 15+ 代——4.2.0/4.2.1
+# 全线在 zsbai 路径被逐构建静默跳过、整轮照常 DONE（CDN 404 时即 day-0 覆盖
+# 缺口）。上界改从 config.json 现役 catalog 推导（SSOT 单点），下界保留历史
+# 分界（4.x 首代）。
+BUILD_LO = 268000
+
+
+def build_hi_from_catalog():
+    hi = 0
+    try:
+        with open(os.path.join(ROOT, "config.json"), encoding="utf-8") as f:
+            for v in json.load(f):
+                b = str(v.get("version", ""))
+                if b.isdigit():
+                    hi = max(hi, int(b))
+    except FileNotFoundError:
+        pass
+    return max(hi, 270100)   # catalog 不可读时退回最后已知硬值
 
 
 GH_PROXIES = ("", "https://gh-proxy.com/")   # 直连优先，gh-proxy 镜像回落（④ 轮实证直连常超时）
@@ -122,7 +139,7 @@ def mount_extract(dmg_path):
     dmg_path = decompress_if_xz(dmg_path)
     mount = tempfile.mkdtemp(prefix="wxkeep-zsbai-")
     r = run(["/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly",
-             "-mountpoint", mount, dmg_path])
+             "-mountpoint", mount, dmg_path], timeout=300)
     if r.returncode != 0:
         print(f"    hdiutil 挂载失败: {r.stderr.strip()[:100]}")
         shutil.rmtree(mount, ignore_errors=True)
@@ -147,7 +164,7 @@ def mount_extract(dmg_path):
         shutil.copy2(dylib, out.name)
         return out.name, build
     finally:
-        run(["/usr/bin/hdiutil", "detach", mount, "-force"])
+        run(["/usr/bin/hdiutil", "detach", mount, "-force"], timeout=60)
         shutil.rmtree(mount, ignore_errors=True)   # 152 轮 lane1 P3-2：挂载点目录本体同步清理
         try:
             os.unlink(dmg_path)
@@ -285,14 +302,17 @@ def process_tag(tag, cfg, by_build, tagmap, workdir, args):
     fat, build = mount_extract(dest)
     if build:
         tagmap[tag] = build
-        json.dump(tagmap, open(os.path.join(ROOT, ".wxkeep-tagmap.json"), "w"),
-                  indent=1, sort_keys=True)
+        _tm = os.path.join(ROOT, ".wxkeep-tagmap.json")
+        _tmp = _tm + ".tmp"   # 153 轮 lane④ F-19：缓存原子写
+        with open(_tmp, "w") as _f:
+            json.dump(tagmap, _f, indent=1, sort_keys=True)
+        os.replace(_tmp, _tm)
     if fat is None:
         print(f"    构建 {build}：无 wechat.dylib，跳过")
         return
     print(f"    构建 {build}")
     if not (build and build.isdigit()
-            and BUILD_LO <= int(build) <= BUILD_HI
+            and BUILD_LO <= int(build) <= build_hi_from_catalog()
             and build in by_build):
         print("    不在 catalog 关心区间，跳过")
         os.unlink(fat)
@@ -317,7 +337,6 @@ def process_tag(tag, cfg, by_build, tagmap, workdir, args):
     report["derive_x64"] = derive_x64(thins["x64"]) if "x64" in thins else {}
 
     out = os.path.join(ROOT, "var/staging", f"zsbai_{build}.json")
-    json.dump(report, open(out, "w"), indent=1, ensure_ascii=False)
     mism = sum(1 for r in rows if r["verdict"] == "MISMATCH")
     bf = sum(1 for r in rows if r["verdict"] == "backfilled")
     print(f"    审计 {len(rows)} 条: match={len(rows)-mism-bf} "
@@ -326,19 +345,25 @@ def process_tag(tag, cfg, by_build, tagmap, workdir, args):
     # 磁盘纪律：审计结论已在 report 内落盘，arm64 切片一律用后即删；
     # x64 切片仅隔离回填需求构建保留（4.x 隔离条目全在 x86_64 侧——
     # 后续引擎级往返验证需要）
+    # 153 轮 lane④ F-9：先整理 report["thins"] 再落盘——旧序 dump 后改
+    # 内存，落盘文件永久广告已被缺省删除的切片路径（消费 thins 字段者
+    # FileNotFoundError）；顺带原子写对齐（F-8）。
     if not args.keep_slices:
         if "arm64" in thins:
             try:
                 os.unlink(thins["arm64"])
             except FileNotFoundError:
                 pass
-            report["thins"] = {k: v for k, v in thins.items() if k != "arm64"}
+            thins = {k: v for k, v in thins.items() if k != "arm64"}
         if not backfilled and "x64" in thins:
             try:
                 os.unlink(thins["x64"])
             except FileNotFoundError:
                 pass
-            report["thins"] = {}
+            thins = {}
+    report["thins"] = thins
+    machutil.atomic_write(out,
+                          json.dumps(report, indent=1, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":

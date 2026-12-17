@@ -200,6 +200,11 @@ if __name__ == "__main__":
     # 146 轮 T-04：末尾汇总（坏文件/陈旧隔离计数与新增统计同行可见）
     print(f"新增条目 {added}，隔离回填 {backfilled}，新构建号 {new_versions}"
           f"；坏文件跳过 {skipped}，陈旧隔离 {stale}")
+    # 153 轮 lane④ F-21 记账（退出码在写盘后统一给）：坏文件跳过此前不进
+    # 退出码——手动合并轮把整批派生静默归零 exit 0 也不自知。zsbai_*.json
+    # （有 build 键无 targets）是已知常驻形态，会每轮入账 skip——staging
+    # schema 单点缺登记（F-21 附注，登记项）；因此 skip>0 不阻断写盘，
+    # 只在末尾给退出码 1（--dry-run 豁免），让操作者清点 staging 后重跑。
     if conflicts:
         # 146 轮 T-05：同址冲突必须报错而非静默跳过——数据面两套字节必然
         # 有一套是错的，人工裁决前拒绝写盘（--force 不豁免冲突，只豁免陈旧）。
@@ -233,3 +238,6 @@ if __name__ == "__main__":
     # MAINTAINING.md 正序要求固化进脚本：改 config 后必须重签清单，
     # 否则 Ed25519 门拒载随包数据（145 轮 watcher-merge 忘签事故同款）。
     print("下一步：python3 tools/sign_manifest_openssl.py --key keys/release.key 重签清单")
+    # 153 轮 lane④ F-21：skip 账面在写盘后给退出码（写盘保住、信号为红）。
+    if skipped:
+        sys.exit(1)

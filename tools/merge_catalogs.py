@@ -137,7 +137,9 @@ def main():
     # 先例）——进程被杀/磁盘满不再留半截 config.json。
     tmp = args.output + ".tmp.mergecat"
     with open(tmp, "w") as f:
-        json.dump(out, f, indent=2, ensure_ascii=False)
+        # 153 轮 lane④ F-6：indent=1 对齐全仓 config 写手（indent=2 会以纯
+        # 格式差异重排 560KB SSOT，manifest 哈希连坐失效，152 轮判例）。
+        json.dump(out, f, indent=1, ensure_ascii=False)
         f.write("\n")
     os.replace(tmp, args.output)
 

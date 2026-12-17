@@ -34,7 +34,7 @@ def query(db, key, sql):
 
 
 def decompress(raw: bytes) -> bytes:
-    import subprocess, tempfile, os
+    import tempfile, os
     with tempfile.NamedTemporaryFile(delete=False, suffix=".zst") as f:
         f.write(raw)
         p = f.name

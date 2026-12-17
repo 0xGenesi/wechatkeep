@@ -52,7 +52,7 @@ def main():
     files = [f for f in files if ".verify.json" not in f]
     if len(sys.argv) > 1:
         files = [f for f in files if any(a in f for a in sys.argv[1:])]
-    fails = 0
+    fails = ran = 0
     for f in files:
         base = os.path.basename(f)            # <build>.<family>.arm64.json
         build = base.split(".")[0]
@@ -61,9 +61,15 @@ def main():
         if not os.path.exists(dylib):
             print(f"  [SKIP] {base}: 无 {build}_arm64.dylib")
             continue
+        ran += 1
         ok, msg = run_group(base, dylib, entries)
         print(f"  [{'PASS' if ok else 'FAIL'}] {base} ({len(entries)} 条) {msg}")
         fails += 0 if ok else 1
+    # 153 轮 lane④ F-2：全 SKIP 空绿（ran==0）对齐 verify_staging 硬失败
+    # （148 轮 ran==0 门的未修兄弟）。
+    if ran == 0:
+        print("ALL: 0 组真实验证（全 SKIP）——按失败收场")
+        sys.exit(1)
     print("ALL:", "PASS" if not fails else f"{fails} FAIL")
     sys.exit(1 if fails else 0)
 

@@ -66,6 +66,10 @@ evidence-recheck:
 # L15/L16 台账生成（swift Suite 行；TestingMacros 显式装载——本机
 # macOS 27 CLT 插件发现间歇失效的可靠解）。
 TM = /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib
+# 153 轮 lane④ F-16：tee 管线退出码取尾（恒 0）——测试红 make 绿。
+# pipefail 让台账目标退出码合同为真。
+SHELL := /bin/bash
+.SHELLFLAGS := -eu -o pipefail -c
 monoid-ledger:
 	swift test --disable-sandbox -Xswiftc -load-plugin-library -Xswiftc $(TM) \
 	  --filter StateMachineMonoidTests 2>&1 | tee var/logs/monoid-closure-$$(date +%Y%m%d-%H%M%S).txt

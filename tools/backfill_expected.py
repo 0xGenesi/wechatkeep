@@ -87,7 +87,6 @@ def archive_releases():
     缺 index 时才拉 API（GH_TOKEN 环境变量可提供 PAT 级配额）。
     → [(tag, url, digest)]；digest 为 GitHub API 的 "sha256:<hex>"（146 轮
     T-12：zsbai asset 下载校验用；index 老条目无该字段则空串 → 落魔数门）。"""
-    import os
     idx = os.path.join(os.path.dirname(os.path.abspath(__file__)), "archive_index.json")
     if os.path.exists(idx):
         data = json.load(open(idx))
@@ -163,7 +162,7 @@ def mount_read_build_and_extract(dmg_path):
     dmg_path = decompress_if_xz(dmg_path)
     mount = tempfile.mkdtemp(prefix="wxkeep-mount-")
     r = run(["/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly",
-             "-mountpoint", mount, dmg_path])
+             "-mountpoint", mount, dmg_path], timeout=300)
     if r.returncode != 0:
         print(f"      hdiutil 挂载失败: {r.stderr.strip()[:100]}")
         shutil.rmtree(mount, ignore_errors=True)
@@ -189,7 +188,7 @@ def mount_read_build_and_extract(dmg_path):
         shutil.copy2(dylib, out.name)
         return out.name, build
     finally:
-        run(["/usr/bin/hdiutil", "detach", mount, "-force"])
+        run(["/usr/bin/hdiutil", "detach", mount, "-force"], timeout=60)
         shutil.rmtree(mount, ignore_errors=True)   # 152 轮 lane1 P3-2：挂载点目录本体同步清理
         try: os.unlink(dmg_path)
         except FileNotFoundError: pass

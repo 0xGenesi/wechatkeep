@@ -121,7 +121,6 @@ def verify_with_key(pem_path: str, message: bytes, signature: bytes):
                 return None
             return False
         finally:
-            import shutil
             shutil.rmtree(td, ignore_errors=True)
 
 
@@ -240,7 +239,8 @@ def main():
     # 146 轮 T-07：manifest.json/manifest.sig 直写非原子（进程被杀/磁盘满
     # 留半截件，且两文件可能只写了一半）——tmp + os.replace 原子写
     # （merge_staging.py 145 轮先例）。
-    for path, content in ((mpath, json.dumps(manifest, indent=2) + '\n'),
+    for path, content in ((mpath, json.dumps(manifest, indent=1,
+                                             ensure_ascii=False) + '\n'),
                           (sig_path, sig_b64 + '\n')):
         tmp = path + '.tmp.sign'
         with open(tmp, 'w') as f:

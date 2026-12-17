@@ -42,7 +42,13 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import machutil   # noqa: E402  段表权威（VA→fileoff 唯一口径）
 
-WXKEEP = shutil.which("wxkeep") or os.path.join(ROOT, ".build", "debug", "wxkeep")
+# 153 轮 lane④ F-13：仓锚定优先（release→debug 降序）——shutil.which 会
+# 命中 PATH 上的旧版分发件（make release 单文件安装），L13 结论整体失真
+# （对副本打的是 0.2.19 的补丁却给仓库引擎下结论）。与
+# derive_build_from_cdn 的 .build/release 锚定同口径。
+WXKEEP = next((p for p in (os.path.join(ROOT, ".build", "release", "wxkeep"),
+                           os.path.join(ROOT, ".build", "debug", "wxkeep"))
+               if os.path.exists(p)), None)
 if not os.path.exists(WXKEEP):
     print(f"✗ wxkeep 可执行不在场：{WXKEEP}（先 swift build）")
     sys.exit(1)
@@ -292,7 +298,12 @@ def main():
              f"resign={args.resign}"]
 
     # 146 轮 T-24：/tmp/l13-bundle-<epoch> 可预测名 → mkdtemp 随机名。
+    # 153 轮 lane④ F-4：2GB 级 app 副本的清理此前只在直线尾部——早退
+    # sys.exit(1)/异常路径泄漏 GB 级 /tmp。atexit 兜底全路径。
     work = tempfile.mkdtemp(prefix="l13-bundle-")
+    import atexit
+    atexit.register(
+        lambda p=work: shutil.rmtree(p, ignore_errors=True))
     copy = os.path.join(work, "WeChat.app")
     print(f"1. clonefile 副本 → {copy}")
     r = sh(["cp", "-cR", args.app, copy])
@@ -372,8 +383,11 @@ def main():
 
     verdict = "FAIL" if mismatches else "PASS"
     lines.append(f"L13 {verdict} 差分文件 {len(changed)} 个，未归类/越界 {mismatches}")
-    with open(log_path, "w") as f:
-        f.write("\n".join(lines) + "\n")
+    # 153 轮 lane④ F-18：append 保留同日首跑 FAIL 记录（133 轮 confusion
+    # 同款修复的未修兄弟；截断写=同日重跑抹证据）。
+    sep = "" if not os.path.exists(log_path) else "\n"
+    with open(log_path, "a") as f:
+        f.write(sep + "\n".join(lines) + "\n")
     print("\n".join(lines[-8:]))
     print(f"台账：{log_path}")
 

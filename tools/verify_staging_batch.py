@@ -65,7 +65,7 @@ def main():
              if ".verify.json" not in f and ".verifybatch.json" not in f]
     if pats:
         files = [f for f in files if any(p in f for p in pats)]
-    fails = total = 0
+    fails = total = skipped = 0
     for f in files:
         base = os.path.basename(f)          # <b>_<arch>.dylib.<b>.<family>.<arch>.json
         # 或 3.x 主程序切片产物 <b>_main_<arch>.<b>.<family>.<arch>.json
@@ -76,16 +76,23 @@ def main():
         dylib = os.path.join(ROOT, "var/wxarm", stem)
         if not os.path.exists(dylib):
             print(f"  [SKIP] {base}: 无切片")
+            skipped += 1
             continue
         entries = json.load(open(f))
         entries = entries["entries"] if isinstance(entries, dict) else entries
         if not entries:
+            skipped += 1
             continue
         total += 1
         ok, msg = run_group(dylib, entries)
         print(f"  [{'PASS' if ok else 'FAIL'}] {base[8:] if len(base) > 8 else base}"
               f" ({len(entries)} 条) {msg}", flush=True)
         fails += 0 if ok else 1
+    # 153 轮 lane④ F-2：全 SKIP 空绿（ran==0）对齐 verify_staging 硬失败
+    # （148 轮 ran==0 门的未修兄弟）——切片缺失/路径漂移不得报 PASS。
+    if total == 0:
+        print(f"TOTAL: 0 组（{skipped} 个 SKIP）——无真实验证运行，按失败收场")
+        sys.exit(1)
     print(f"TOTAL: {total} 组, ALL: {'PASS' if not fails else f'{fails} FAIL'}")
     sys.exit(1 if fails else 0)
 

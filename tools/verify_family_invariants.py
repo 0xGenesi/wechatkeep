@@ -66,7 +66,7 @@ INV7_WHITELIST = {
 # 同 binary 且 payload 有差 = 意外重复（真伤，一律红）。
 
 
-EXPECTED_TOTALS = {"builds": 141, "entries": 2410}   # 151 轮：270691 (4.2.1.99) day-0 ×23 入目（140/2387 → +1/+23）
+EXPECTED_TOTALS = {"builds": 144, "entries": 2479}   # 153 轮：270692 (4.2.1.100) + 4.2.2 线 270851/270852 day-0 ×23×3 入目（141/2410 → +3/+69）
 
 # 家族指纹表（134 轮实测固化；新派生轮 = 登记新指纹行 + 注出处）。
 EXPECTED_FINGERPRINTS = {
@@ -117,7 +117,11 @@ EXPECTED_FINGERPRINTS = {
     # 2026-12-16 151 轮：270691 (4.2.1.99) day-0 入同指纹（本机 pristine
     # 切片独立派生全 23 条 + verify_staging 引擎往返 6 组 PASS +
     # verify_derivations 5/5，计数 11→12）。
-    "revoke|arm64|33000014x1;revoke|x86_64|30C0x1,31C0C3909090909090x1;revoke-keeptip|arm64|60060034x1,7FE600F9x1;revoke-keeptip|x86_64|0FB607A801740D4883x1,4831C06690488983C8010000x1;update|arm64|00008052C0035FD6x2,C0035FD6x6;update|x86_64|31C0C3x2,C3x6": 12,
+    # 2026-12-17 153 轮：270692 (4.2.1.100) + 4.2.2 线 270851/270852 三构建
+    # day-0 入同指纹（gen5 几何跨营销线恒等：4.2.2 二进制 +15MB 但
+    # revoke/keeptip/update 三面 asm 多重集逐字同代；verify_staging
+    # 6/6 ×3 构建，计数 12→15）。
+    "revoke|arm64|33000014x1;revoke|x86_64|30C0x1,31C0C3909090909090x1;revoke-keeptip|arm64|60060034x1,7FE600F9x1;revoke-keeptip|x86_64|0FB607A801740D4883x1,4831C06690488983C8010000x1;update|arm64|00008052C0035FD6x2,C0035FD6x6;update|x86_64|31C0C3x2,C3x6": 15,
 }
 
 

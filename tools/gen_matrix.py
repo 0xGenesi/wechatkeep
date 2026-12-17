@@ -70,7 +70,12 @@ def main():
     out += ["", f"共 {len(rows)} 个构建号。未知构建号可用 `wxkeep locate` / patch 时的 auto-locate 自动适配（配方签名代不变时）。"]
 
     os.makedirs(os.path.dirname(args.output), exist_ok=True)
-    open(args.output, "w").write("\n".join(out) + "\n")
+    # 153 轮 lane④ F-22：auto-PR 链产物原子写（直写被杀=半截 COMPATIBILITY
+    # 进提交）。
+    tmp = args.output + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("\n".join(out) + "\n")
+    os.replace(tmp, args.output)
     print(f"{args.output}: {len(rows)} builds")
 
 
