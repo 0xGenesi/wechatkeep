@@ -153,14 +153,15 @@ struct RuntimeConfigTests {
         // 150 轮 SSOT 收敛（150 轮四路深审 P3）：分代/全集构建名单点维护，
         // 行数断言派生自集合（此前 5 处散布数字随每次 day-0 手工同步）。
         // gen5 = 4.2.1 线（145 轮 270601/604/605 + 150 轮 270641-645/270688-690
-        // + 151 轮 270691）。
+        // + 151 轮 270691 + 153 轮 270692）+ 4.2.2 线（153 轮 270851/270852，
+        // gen5 几何跨营销线恒等）。
         let gen5Builds: Set<String> = ["270601", "270604", "270605",
                                        "270641", "270642", "270643", "270644",
                                        "270645", "270688", "270689", "270690",
-                                       "270691"]
+                                       "270691", "270692", "270851", "270852"]
         let gen4Builds: Set<String> = ["270389", "270390"]
         let gated = RuntimeConfig.knownHooks.filter { $0.func_size != nil }
-        #expect(gated.count == 82, "本地有 pristine 切片的 41 构建 × 双架构应全带门")
+        #expect(gated.count == 88, "本地有 pristine 切片的 44 构建 × 双架构应全带门")
         let inRange = gated.allSatisfy { row in
             let v = row.func_size!
             return v > 0 && v <= 1 << 21
@@ -179,7 +180,7 @@ struct RuntimeConfigTests {
         // gen5 x64 序言变代锁（叶子化：push r13/r15 消失）
         #expect(gen5.filter { $0.arch == "x86_64" }.allSatisfy {
             $0.expected == "554889E54157415641545348" })
-        #expect(x64.count == 41 && arm64.count == 41)
+        #expect(x64.count == 44 && arm64.count == 44)
         let builds = Set(gated.map { row in row.build })
         let want = Set(["270094", "270097", "270099",
                         "270100", "270101", "270102",
@@ -239,11 +240,11 @@ struct RuntimeConfigTests {
 
     @Test func knownHooksTableContract() {
         let rows = RuntimeConfig.knownHooks
-        #expect(rows.count == 104, "4.1.15 全家族（除未发布 270087/092）+ 270131-135 + 4.2.0 线 270340-353+270385-390 + 4.2.1 线 270601/604/605（145/149 轮）+ 270641-645/270688-690（150 轮 day-0 批量）+ 270691（151 轮 day-0）× 双架构")
+        #expect(rows.count == 110, "4.1.15 全家族（除未发布 270087/092）+ 270131-135 + 4.2.0 线 270340-353+270385-390 + 4.2.1 线 270601/604/605（145/149 轮）+ 270641-645/270688-690（150 轮 day-0 批量）+ 270691（151 轮）+ 270692 与 4.2.2 线 270851/270852（153 轮 day-0）× 双架构")
         // 每构建恰好双架构各一行
         var byBuild: [String: Set<String>] = [:]
         for row in rows { byBuild[row.build, default: []].insert(row.arch) }
-        #expect(byBuild.count == 52)
+        #expect(byBuild.count == 55)
         #expect(byBuild.values.allSatisfy { $0 == ["x86_64", "arm64"] })
         // UUID 唯一 + 形制（dylib uuid_str_valid：36 字符连字符小写 hex）
         let uuids = rows.map(\.uuid)
