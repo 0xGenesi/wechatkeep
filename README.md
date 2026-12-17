@@ -162,11 +162,14 @@ brew uninstall 0xGenesi/tap/wxkeep   # ⑤ 卸载 CLI 本体（可选）
 
 **doctor 退出码合同**（脚本/GUI 判警依据）：退出 0 = 状态面正常（含
 unprotected/partial 等事实态）；退出 1 = 「需立即处置」信号——journal
-残留、签名失效（启动必崩态）、mixed 半套态、构建不被目录识别、随包
-数据清单校验失败、或 runtime 注入混合态（LC_LOAD_DYLIB 在场而 runtime
-dylib 缺失 = dyld 启动必崩；机读位 `runtime_lc_mixed`）。`doctor --json`
-的报告在两种退出码下都完整有效（GUI 按「有 JSON 即信」消费，退出码仅作
-图标诊断）。
+残留（**外 app 的克隆残留事务不计入；机读位 `journal_foreign`**）、签名
+失效（启动必崩态）、mixed 半套态、构建不被目录识别、随包数据清单校验
+失败、或 runtime 注入混合态（LC_LOAD_DYLIB 在场而 runtime dylib 缺失 =
+dyld 启动必崩；机读位 `runtime_lc_mixed`）。退出 1 的报告分两种形态：
+needsAttention 时 `doctor --json` 报告完整有效（GUI 按「有 JSON 即信」
+消费，退出码仅作图标诊断）；**配置/数据载入失败（如 `-c` 指向坏路径）
+时无 JSON、仅 stderr Error 行**——消费方以「stdout 是否有 JSON」为报告
+有效性判据，勿把载入失败混入「bundle 需处置」告警桶。
 
 ## 诚实的限制
 

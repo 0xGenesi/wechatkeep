@@ -1407,10 +1407,13 @@ worker（clone_parse_run，宿主调用合法面）:
   clpub>0 = M4 认证采样可行（bootlog r8pub 行携带 subvt/msgvt）；
   clins>0 = 插入调用已激活（pub_vt 认证门通过）。
 
-判读 summary 七态：`product+instrument / product-only / instrument-only /
-selfskip-only / no-event / reset`。机读 JSON（--json）= before/after/delta
+判读 summary 六态：`product+instrument / product-only / instrument-only /
+selfskip-only / no-event / reset`（153 轮 lane① F4 勘误：此前误写「七态」，
+实现与测试锁均只有这 6 个取值）。机读 JSON（--json）= before/after/delta
 全量 + summary + product_proven/instrument_sampled/marker_reset——证据族
-管道入口。回归锁：RuntimeCalibrateTests 8 例。
+管道入口。**退出码合同（153 轮 lane① F5）**：0 = 校准完成；**2 = reset
+（窗口内微信重启、计数不可比——JSON 仍完整打印，消费方按退出码或
+marker_reset 字段重跑）**。回归锁：RuntimeCalibrateTests 8 例。
 
 ### 合成触发边界（如实登记——137 轮修正）
 
